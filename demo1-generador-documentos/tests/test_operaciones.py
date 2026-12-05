@@ -252,3 +252,64 @@ def test_script_del_escenario_usa_su_propia_carpeta(tmp_path, monkeypatch, capsy
     assert sorted(p.name for p in (tmp_path / "demo_escenario").glob("*.pdf")) == [
         "cotizacion_COT-015-v1_Constructora_Los_Robles_SpA.pdf",
         "cotizacion_COT-015-v2_Constructora_Los_Robles_SpA.pdf"]
+
+
+# ----------------------------------------------------------------------
+# Respaldos en el mismo segundo
+# ----------------------------------------------------------------------
+def test_respaldos_en_el_mismo_segundo_no_se_reemplazan(tmp_path, monkeypatch):
+    """
+    Caso real: un respaldo manual y el automático (al agregar columnas nuevas)
+    se hicieron en el mismo segundo y el segundo reemplazó al primero.
+    """
+    from datetime import datetime
+
+    from generador import escritura
+
+    class RelojDetenido(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 5, 16, 46, 49)
+
+    monkeypatch.setattr(escritura, "datetime", RelojDetenido)
+    planilla = tmp_path / "cotizaciones.xlsx"
+
+    planilla.write_bytes(b"version 1")
+    primero = escritura.crear_respaldo(planilla)
+    planilla.write_bytes(b"version 2")
+    segundo = escritura.crear_respaldo(planilla)
+    tercero = escritura.crear_respaldo(planilla)
+
+    assert primero.name == "cotizaciones_respaldo_2026-12-05_16-46-49.xlsx"
+    assert segundo.name == "cotizaciones_respaldo_2026-12-05_16-46-49_2.xlsx"
+    assert tercero.name == "cotizaciones_respaldo_2026-12-05_16-46-49_3.xlsx"
+    assert primero.read_bytes() == b"version 1"        # el primero no se perdió
+    assert segundo.read_bytes() == b"version 2"
+
+
+def test_respaldo_manual_y_conversion_en_el_mismo_segundo(tmp_path, monkeypatch):
+    """Lo que pasó con la planilla real: respaldo manual + procesar una planilla antigua."""
+    from datetime import datetime
+
+    from generador import escritura
+
+    class RelojDetenido(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 5, 16, 46, 49)
+
+    monkeypatch.setattr(escritura, "datetime", RelojDetenido)
+    copia = tmp_path / "cotizaciones.xlsx"
+    shutil.copy(PLANILLA_EJEMPLO, copia)
+    shutil.copytree(PLANILLA_EJEMPLO.parent / "assets", tmp_path / "assets")
+    wb = load_workbook(copia)                      # se vuelve "antigua": sin falta_stock
+    ws = wb["Cotizaciones"]
+    ws.delete_cols(next(c.column for c in ws[1] if c.value == "falta_stock"))
+    wb.save(copia)
+
+    manual = escritura.crear_respaldo(copia)
+    res = procesar_planilla(copia, tmp_path / "salida", hoy=date(2026, 11, 27))
+    assert res.respaldo != manual
+    assert sorted(p.name for p in (tmp_path / "respaldos").iterdir()) == [
+        "cotizaciones_respaldo_2026-12-05_16-46-49.xlsx",
+        "cotizaciones_respaldo_2026-12-05_16-46-49_2.xlsx"]

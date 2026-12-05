@@ -53,25 +53,36 @@ def test_rechazada_despues_de_descontar_devuelve_stock():
     assert mov.devueltas == [(1, 1)]
 
 
-def test_stock_insuficiente_no_descuenta_y_es_error():
+def test_stock_insuficiente_descuenta_lo_que_hay():
+    """Piden 5 sierras y hay 3: se descuentan 3 (queda en 0) y faltan 2."""
     mov = calcular_movimientos([cot(1, "aceptada", [("SIE-01", 5)])], inventario(), HOY)
-    assert not mov.hay_cambios()
-    assert len(mov.errores) == 1 and "SIE-01" in mov.errores[0][1]
+    assert mov.cambios_stock == {"SIE-01": -3}
+    assert mov.marcas == {(1, 1): HOY}
+    assert mov.faltas == {(1, 1): {"SIE-01": 2}}
+    assert [k for k, _ in mov.parciales] == [(1, 1)] and "2 SIE-01" in mov.parciales[0][1]
+    assert mov.errores == []
 
 
-def test_no_descuenta_nada_parcial():
-    """Si un producto no alcanza, no se descuenta NINGUNO de esa cotización."""
+def test_los_otros_productos_se_descuentan_completos():
+    """Si un producto no alcanza, los demás de la misma cotización SÍ se descuentan."""
     mov = calcular_movimientos([cot(1, "aceptada", [("MAR-16", 1), ("SIE-01", 5)])],
                                inventario(), HOY)
-    assert mov.cambios_stock == {}
+    assert mov.cambios_stock == {"MAR-16": -1, "SIE-01": -3}
+    assert mov.faltas == {(1, 1): {"SIE-01": 2}}
+
+
+def test_stock_suficiente_no_anota_faltantes():
+    mov = calcular_movimientos([cot(1, "aceptada", [("SIE-01", 3)])], inventario(), HOY)
+    assert mov.cambios_stock == {"SIE-01": -3}
+    assert mov.faltas == {(1, 1): {}} and mov.parciales == []
 
 
 def test_dos_aceptadas_compiten_por_el_stock():
-    """3 sierras: la N° 1 pide 2 (alcanza), la N° 2 pide 2 (ya no alcanza)."""
+    """3 sierras, sin fecha de aceptación: la N° 1 se lleva 2, la N° 2 recibe 1 y le falta 1."""
     cots = [cot(2, "aceptada", [("SIE-01", 2)]), cot(1, "aceptada", [("SIE-01", 2)])]
     mov = calcular_movimientos(cots, inventario(), HOY)
-    assert mov.descontadas == [(1, 1)]     # por orden de número, no de fila
-    assert [k for k, _ in mov.errores] == [(2, 1)]
+    assert mov.descontadas == [(1, 1), (2, 1)]     # por número, no por fila
+    assert mov.faltas == {(1, 1): {}, (2, 1): {"SIE-01": 1}}
 
 
 def test_devolucion_libera_stock_para_otra_aceptada():

@@ -50,6 +50,8 @@ COLUMNAS = {
         ("vence", 12, FMT_FECHA),         # lo escribe el programa al emitir
         ("total", 13, FMT_PESOS),         # total emitido (con los precios de ese día)
         ("fecha_respuesta", 16, FMT_FECHA),   # cuándo se registró la respuesta del cliente
+        # --- stock parcial ---
+        ("falta_stock", 18, None),        # "1 ESM-01": aceptada sin stock suficiente
     ],
     "Detalle": [
         ("n_cotizacion", 14, None), ("codigo", 12, None), ("cantidad", 10, None),
@@ -74,7 +76,7 @@ COLUMNAS = {
 
 # Columnas que llena el programa o una fórmula: encabezado gris = "no escribir".
 COLUMNAS_AUTOMATICAS = {
-    "Cotizaciones": {"stock_descontado", "vence", "total", "fecha_respuesta"},
+    "Cotizaciones": {"stock_descontado", "vence", "total", "fecha_respuesta", "falta_stock"},
     "Detalle": {"descripcion", "unidad", "precio_unitario_iva", "total", "precio_emitido"},
     "Registro": {c[0] for c in COLUMNAS["Registro"]},
 }
@@ -86,8 +88,10 @@ FILA_CONFIG_ACEPTAR = (
     "Regla de la ferretería: 'sí' = se puede aceptar una versión reemplazada que todavía "
     "está vigente. 'no' = queda 'Pendiente revisión Ventas'.")
 
-# Color del estado en la hoja Registro
+# Color del estado en la hoja Registro. Se busca el PRIMER nombre con que
+# empieza el estado: "Aceptada – falta stock" debe ir antes que "Aceptada".
 COLORES_ESTADO = {
+    "Aceptada – falta stock": "F4B183",       # naranjo fuerte: hay que reponer
     "Aceptada": "C6EFCE",                     # verde
     "Pendiente revisión Ventas": "FFD8A8",    # naranjo
     "Vigente": "DDEBF7",                      # azul claro

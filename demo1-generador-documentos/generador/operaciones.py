@@ -6,6 +6,7 @@ Las acciones completas que hace un vendedor, de principio a fin:
     emitir_cotizacion()     cotización nueva -> PDF + fila en Excel + Registro
     crear_nueva_version()   corregir una cotización enviada -> v2, v3...
     registrar_aceptacion()  "el cliente aceptó la COT-015 v1" -> valida y marca
+    registrar_reposicion()  llegó mercadería que faltaba -> suma stock y completa
     actualizar_registro()   recalcula la hoja Registro (por ejemplo, vencidas)
 
 Las usan la ventana (app.py) y el escenario de prueba, así ambos hacen
@@ -23,7 +24,8 @@ from pathlib import Path
 from .calculos import calcular_totales
 from .escritura import (aplicar_movimientos, cambiar_estados, guardar_cotizacion,
                         se_puede_escribir)
-from .inventario import calcular_movimientos, completar_items
+from .inventario import (calcular_movimientos, calcular_reposicion, completar_items,
+                         leer_faltantes, texto_faltantes)
 from .lectura import leer_planilla
 from .pdf import generar_pdf, nombre_archivo
 from .plantilla import CAMPO_ACEPTAR_REEMPLAZADA
@@ -226,7 +228,8 @@ def registrar_aceptacion(ruta, n, version, hoy=None):
 
     Valida con versiones.evaluar_aceptacion() (la regla de la ferretería se
     lee de la hoja Empresa, fila 'aceptar_reemplazada_vigente') y guarda:
-      - Aceptada: estado 'aceptada' y se descuenta el stock.
+      - Aceptada: estado 'aceptada' y se descuenta el stock. Si no alcanza,
+        se descuenta lo que hay y lo que falta queda en falta_stock.
       - Reemplazada o vencida: estado 'revision_ventas' y una alerta.
     """
     hoy = hoy or date.today()
@@ -254,16 +257,108 @@ def registrar_aceptacion(ruta, n, version, hoy=None):
     if decision.tipo == ACEPTADA_OK:
         cot = next(c for c in planilla.cotizaciones if clave(c) == (n, version))
         mov = calcular_movimientos([cot], planilla.inventario, hoy)
-        res.avisos += [m for _, m in mov.errores]
         try:
             aplicar_movimientos(ruta, mov)
-            if mov.descontadas:
+            falta = texto_faltantes(mov.faltas.get((n, version), {}))
+            if falta:
+                res.avisos.append(
+                    f"Stock descontado, falta: {falta}. Se descontó lo disponible (queda en 0). "
+                    "Cuando llegue, use «Registrar reposición».")
+            elif mov.descontadas:
                 res.avisos.append("Stock descontado del Inventario.")
         except PermissionError:
             res.avisos.append("No se descontó el stock: " + MENSAJE_EXCEL_ABIERTO)
 
     try:
-        res.registro = actualizar_registro(ruta, hoy, planilla)
+        # Se vuelve a leer: la planilla cambió al descontar el stock (falta_stock).
+        res.registro = actualizar_registro(ruta, hoy)
     except PermissionError:
         res.avisos.append("No se actualizó la hoja Registro: " + MENSAJE_EXCEL_ABIERTO)
+    return res
+
+
+# ----------------------------------------------------------------------
+# Registrar la llegada de una reposición
+# ----------------------------------------------------------------------
+@dataclass
+class ResultadoReposicion:
+    """Lo que pasó al registrar una reposición."""
+    ok: bool
+    mensaje: str
+    completadas: list = field(default_factory=list)   # ["COT-1004-v1", ...] ya sin faltantes
+    registro: list = field(default_factory=list)
+
+
+def faltantes_de(ruta, n, version):
+    """
+    Lo que le falta a una versión aceptada, con el stock actual de cada
+    producto: {codigo: (falta, stock_actual)}. Vacío si no le falta nada.
+    Lo usa la ventana de reposición para mostrar los datos.
+    """
+    planilla = leer_planilla(ruta)
+    cot = next((c for c in planilla.cotizaciones if clave(c) == (n, version)), None)
+    if cot is None or cot["estado"] != "aceptada":
+        return {}
+    return {codigo: (falta, planilla.inventario.get(codigo, {}).get("stock"))
+            for codigo, falta in leer_faltantes(cot.get("falta_stock")).items()}
+
+
+def registrar_reposicion(ruta, n, version, llegadas, hoy=None):
+    """
+    Llegó mercadería para la versión (n, version), que quedó "Aceptada –
+    falta stock". 'llegadas' = {codigo: unidades que llegaron}.
+
+    Las unidades se SUMAN al Inventario y se descuenta lo que faltaba. Si
+    otra cotización aceptada ANTES también espera ese producto, se completa
+    primero (mismo orden que al aceptar). Con 0 unidades se usa el stock que
+    ya está en el Inventario: es el caso en que se sumaron a mano en Excel.
+    """
+    hoy = hoy or date.today()
+    nombre = nombre_corto(n, version)
+    if not se_puede_escribir(ruta):
+        return ResultadoReposicion(False, "⚠️ No se registró nada: " + MENSAJE_EXCEL_ABIERTO)
+
+    planilla = leer_planilla(ruta)
+    cot = next((c for c in planilla.cotizaciones if clave(c) == (n, version)), None)
+    faltaba = leer_faltantes(cot.get("falta_stock")) if cot else {}
+    if cot is None or cot["estado"] != "aceptada" or not faltaba:
+        return ResultadoReposicion(False, f"{nombre} no está esperando reposición de stock.")
+    for codigo, unidades in llegadas.items():
+        if codigo not in faltaba:
+            return ResultadoReposicion(False, f"A {nombre} no le falta {codigo}.")
+        if not isinstance(unidades, (int, float)) or unidades < 0:
+            return ResultadoReposicion(
+                False, f"Unidades no válidas para {codigo}: escriba 0 o un número mayor.")
+
+    mov = calcular_reposicion(planilla.cotizaciones, planilla.inventario, llegadas, hoy)
+    try:
+        aplicar_movimientos(ruta, mov)
+    except PermissionError:
+        return ResultadoReposicion(False, "⚠️ No se registró nada: " + MENSAJE_EXCEL_ABIERTO)
+
+    # Mensaje: qué llegó, cómo quedó esta cotización y si se completaron otras
+    llegaron = texto_faltantes({c: u for c, u in llegadas.items() if u > 0})
+    lineas = [f"Se sumaron al Inventario: {llegaron}." if llegaron
+              else "No se sumaron unidades: se usó el stock que ya había en el Inventario."]
+    if (n, version) in mov.completadas:
+        lineas.append(f"✓ {nombre} quedó completa: Aceptada, sin faltantes.")
+    else:
+        sigue = texto_faltantes(mov.faltas.get((n, version), faltaba))
+        lineas.append(f"{nombre} sigue con falta de stock: {sigue}.")
+    otras = [k for k in mov.faltas if k != (n, version)]
+    if otras:
+        # Puede ser una aceptada antes (tiene prioridad) o una posterior (si sobró stock).
+        detalles = []
+        for k in otras:
+            como = "completa" if k in mov.completadas else "aún falta " + texto_faltantes(mov.faltas[k])
+            detalles.append(f"{nombre_corto(*k)} ({como})")
+        lineas.append("También recibieron unidades (esperaban el mismo producto): "
+                      + ", ".join(detalles) + ".")
+
+    res = ResultadoReposicion(True, "\n".join(lineas),
+                              completadas=[codigo_cotizacion(*k) for k in mov.completadas])
+    try:
+        res.registro = actualizar_registro(ruta, hoy)
+    except PermissionError:
+        res.mensaje += "\nNo se actualizó la hoja Registro: " + MENSAJE_EXCEL_ABIERTO
     return res

@@ -84,3 +84,58 @@ def test_planilla_que_no_existe_muestra_error(sin_pantalla_se_omite, monkeypatch
     ventana, errores = abrir_programa(monkeypatch, tmp_path / "no_existe.xlsx")
     assert ventana is None
     assert errores and "no_existe.xlsx" in errores[0]
+
+
+# ----------------------------------------------------------------------
+# Ventana "Registrar reposición"
+# ----------------------------------------------------------------------
+def abrir_reposicion(faltantes, escribir=None, registrar=True):
+    """
+    Abre la ventana de reposición, escribe 'escribir' ({codigo: texto}) y
+    presiona Registrar (o Cancelar). Retorna (llegadas, textos de la ventana).
+    """
+    raiz = tk.Tk()
+    raiz.withdraw()
+    textos = []
+
+    def actuar():
+        ventana = next(w for w in raiz.winfo_children() if isinstance(w, app.VentanaReposicion))
+        textos.extend(_textos(ventana))
+        for codigo, texto in (escribir or {}).items():
+            ventana.entradas[codigo].set(texto)
+        if registrar:
+            ventana._aceptar()
+        else:
+            ventana.destroy()
+
+    raiz.after(50, actuar)
+    llegadas = app.VentanaReposicion(raiz, "COT-1004 v1", faltantes).llegadas
+    raiz.destroy()
+    return llegadas, " ".join(textos)
+
+
+def _textos(widget):
+    """Todos los textos de las etiquetas de una ventana."""
+    textos = []
+    for hijo in widget.winfo_children():
+        try:
+            textos.append(str(hijo.cget("text")))
+        except tk.TclError:
+            pass
+        textos += _textos(hijo)
+    return textos
+
+
+def test_ventana_reposicion_explica_poner_0_si_ya_se_sumo_en_excel(sin_pantalla_se_omite):
+    llegadas, textos = abrir_reposicion({"ESM-01": (1, 0)})
+    assert llegadas == {"ESM-01": 1}                     # por defecto propone lo que falta
+    assert "falta 1 · stock 0" in textos
+    assert "Si ya sumó estas unidades a mano en el Excel" in textos and "escriba 0" in textos
+    assert "no las contará dos veces" in textos
+
+
+def test_ventana_reposicion_lee_decimales_y_cero(sin_pantalla_se_omite):
+    llegadas, _ = abrir_reposicion({"CAB-1": (2.5, 0), "ESM-01": (1, 0)},
+                                   escribir={"CAB-1": "2,5", "ESM-01": "0"})
+    assert llegadas == {"CAB-1": 2.5, "ESM-01": 0}
+    assert abrir_reposicion({"ESM-01": (1, 0)}, registrar=False)[0] is None   # Cancelar

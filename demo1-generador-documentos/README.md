@@ -82,8 +82,9 @@ Con la planilla de ejemplo (que trae errores a propósito):
 
 ### Pestaña "Registro y aceptaciones"
 
-- Una tabla con **todas las versiones** y su estado al día de hoy, con colores (verde = Aceptada, naranjo = Pendiente revisión Ventas, azul = Vigente, gris = Vencida o Reemplazada). Doble clic en una fila abre su PDF.
+- Una tabla con **todas las versiones** y su estado al día de hoy, con colores (verde = Aceptada, naranjo fuerte = Aceptada – falta stock, naranjo = Pendiente revisión Ventas, azul = Vigente, gris = Vencida o Reemplazada). Doble clic en una fila abre su PDF.
 - **Corregir (nueva versión)**: abre la cotización seleccionada en el formulario.
+- **Registrar reposición**: para una cotización «Aceptada – falta stock», cuando llega la mercadería. Se escribe cuántas unidades llegaron de cada producto que falta; se **suman** al Inventario y se completa la cotización (ver [Stock](#stock-qué-pasa-según-el-estado)). Si las unidades ya se sumaron a mano en el Excel, se escribe 0 para no contarlas dos veces: la ventana lo recuerda.
 - **Registrar aceptación**: se escribe la cotización (`COT-015`) y se elige la versión que aceptó el cliente. El programa la valida (ver [Versiones y registro de estados](#versiones-y-registro-de-estados)) y muestra el resultado; si la versión no se puede aceptar, aparece una alerta como:
 
   > ⚠️ COT-015 v1 fue reemplazada por v2 y venció el 12/12/2026. Revisar con Ventas.
@@ -115,6 +116,7 @@ La hoja **Registro** (encabezado gris: la escribe solo el programa) tiene una fi
 | **Vencida** | Hoy es posterior a su fecha de vencimiento (se calcula sola) |
 | **Reemplazada por vX** | Existe una versión más nueva (al crear la v2, la v1 pasa a este estado sola) |
 | **Aceptada** | El cliente la aceptó y pasó la validación. Solo puede haber una por cotización |
+| **Aceptada – falta stock** | Aceptada, pero no había stock de todo: se descontó lo disponible y falta lo que dice Observaciones (por ejemplo `Falta stock: 1 ESM-01`) |
 | **Pendiente revisión Ventas** | El cliente aceptó una versión reemplazada o vencida: no se acepta sola |
 | Rechazada | El cliente la rechazó (estado que ya existía; devuelve el stock) |
 | Sin emitir | Está escrita en el Excel pero todavía no tiene PDF, por ejemplo porque tiene errores |
@@ -123,7 +125,7 @@ La hoja **Registro** (encabezado gris: la escribe solo el programa) tiene una fi
 
 | La versión que aceptó el cliente... | Resultado |
 |---|---|
-| Es la más reciente y está vigente | **Aceptada** y se descuenta el stock |
+| Es la más reciente y está vigente | **Aceptada** y se descuenta el stock (si no alcanza, **Aceptada – falta stock**) |
 | Fue reemplazada o está vencida | **Pendiente revisión Ventas**, con una alerta. No se mueve el stock |
 | Fue reemplazada pero sigue vigente | Depende de la regla de cada ferretería (abajo) |
 | Su cotización ya tiene otra versión aceptada | No se registra: solo puede haber una aceptada |
@@ -151,7 +153,7 @@ En el paso 3 el programa muestra `⚠️ COT-015 v1 fue reemplazada por v2 y ven
 
 ### Planillas creadas antes de las versiones
 
-La primera vez que se abre el programa (o se procesa) con una planilla antigua, se le agregan las columnas nuevas y la hoja Registro, sin perder datos: las cotizaciones existentes pasan a ser v1. **Antes de convertirla se guarda una copia de respaldo** del archivo original en `datos/respaldos/` (por ejemplo `cotizaciones_respaldo_2026-12-05_15-30-12.xlsx`).
+La primera vez que se abre el programa (o se procesa) con una planilla antigua, se le agregan las columnas nuevas y la hoja Registro, sin perder datos: las cotizaciones existentes pasan a ser v1. **Antes de convertirla se guarda una copia de respaldo** del archivo original en `datos/respaldos/` (por ejemplo `cotizaciones_respaldo_2026-12-05_15-30-12.xlsx`). Si ya existe un respaldo con ese nombre, se agrega un número (`..._15-30-12_2.xlsx`): un respaldo nunca reemplaza a otro.
 
 ---
 
@@ -185,19 +187,20 @@ La planilla tiene 5 hojas. Las columnas con **encabezado azul** las llena el usu
 | CEM-25 | Cemento saco 25 kg | saco | 5490 | 120 |
 
 - **Los precios van con IVA incluido.** Al cambiar un precio aquí, las cotizaciones y versiones **nuevas** usan el precio nuevo; las ya emitidas conservan el suyo.
-- Si un precio está vacío, el producto no aparece en el formulario y una cotización que lo use no genera PDF. Un stock negativo no permite aceptar cotizaciones con ese producto. Ambos casos, y los códigos repetidos, se avisan con su celda al procesar.
-- El código debe ser único. El `stock` lo actualiza el programa al aceptar o rechazar cotizaciones; también se puede corregir a mano (por ejemplo, cuando llega mercadería).
+- Si un precio está vacío, el producto no aparece en el formulario y una cotización que lo use no genera PDF. Un stock negativo se cuenta como 0 al aceptar: no se descuenta de ese producto (no queda más negativo) y se anota como faltante. Ambos casos, y los códigos repetidos, se avisan con su celda al procesar.
+- El código debe ser único. El `stock` lo actualiza el programa al aceptar o rechazar cotizaciones; también se puede corregir a mano. Cuando llega mercadería que espera una cotización aceptada, conviene usar **Registrar reposición**.
 
 ### 3. `Cotizaciones`: una fila por versión de cotización
 
-| n_cotizacion | fecha | rut_cliente | razon_social | contacto | email | observaciones | estado ▼ | stock_descontado | version | validez_dias | vence | total | fecha_respuesta |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 15 | 05-12-2026 | 76.123.456-0 | Constructora Los Robles SpA | Ana Pérez | ana@ejemplo.cl | Despacho incluido | pendiente | | 1 | 7 | *12-12-2026* | *$100.000* | |
+| n_cotizacion | fecha | rut_cliente | razon_social | contacto | email | observaciones | estado ▼ | stock_descontado | version | validez_dias | vence | total | fecha_respuesta | falta_stock |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 15 | 05-12-2026 | 76.123.456-0 | Constructora Los Robles SpA | Ana Pérez | ana@ejemplo.cl | Despacho incluido | pendiente | | 1 | 7 | *12-12-2026* | *$100.000* | | |
 
 - `estado` tiene una lista desplegable: `pendiente` (el valor si se deja vacío), `aceptada`, `rechazada` o `revision_ventas`. Para aceptar conviene usar el botón **Registrar aceptación**, que valida la versión.
 - `version`: vacío significa 1. Una versión nueva es otra fila con el mismo número y `version` 2, 3...
 - `validez_dias`: vacío significa el valor de la hoja Empresa.
-- `stock_descontado`, `vence`, `total` y `fecha_respuesta` **no se escriben a mano**: los llena el programa.
+- `stock_descontado`, `vence`, `total`, `fecha_respuesta` y `falta_stock` **no se escriben a mano**: los llena el programa.
+- `observaciones` **sale en el PDF**: por eso el faltante de stock no se anota ahí, sino en `falta_stock` (por ejemplo `1 ESM-01; 2 PVC-110`), que solo se ve en el Registro.
 
 ### 4. `Detalle`: los productos de cada cotización
 
@@ -218,12 +221,19 @@ El historial de todas las versiones con su estado al día de hoy (ver [Versiones
 
 | estado | stock_descontado | El programa... |
 |---|---|---|
-| `aceptada` | vacío | **Descuenta** el stock y anota la fecha |
+| `aceptada` | vacío | **Descuenta** el stock y anota la fecha. Si no alcanza, descuenta lo que hay y anota el resto en `falta_stock` |
 | `aceptada` | con fecha | Nada (ya lo hizo; nunca descuenta dos veces) |
-| `pendiente` / `rechazada` | con fecha | **Devuelve** el stock y borra la fecha |
+| `pendiente` / `rechazada` | con fecha | **Devuelve** lo que se descontó (sin lo que faltaba) y borra la fecha |
 | `pendiente` / `rechazada` | vacío | Nada |
 
-Una **cotización no es una venta**: el stock solo baja cuando el cliente acepta. Si no hay stock suficiente para aceptar, **no se descuenta nada** de esa cotización y se informa como error, así el inventario nunca queda negativo.
+Una **cotización no es una venta**: el stock solo baja cuando el cliente acepta. El inventario nunca queda negativo.
+
+**Si no hay stock suficiente** (por ejemplo, piden 3 ESM-01 y hay 2):
+1. Se descuenta lo disponible: ESM-01 queda en 0, y los **demás productos** de la cotización se descuentan completos.
+2. Lo que falta queda en `falta_stock` (`1 ESM-01`) y el Registro muestra **Aceptada – falta stock**, en naranjo fuerte, con `Falta stock: 1 ESM-01` en Observaciones.
+3. Cuando llega la mercadería, **Registrar reposición** suma las unidades al Inventario y completa lo que falta. Si llega menos, se actualiza lo que falta; si llega más, el resto queda en stock.
+
+**Si varias cotizaciones aceptadas piden el mismo producto**, el stock se reparte por **fecha de aceptación** (la que se aceptó antes, primero). Con la misma fecha, va primero el número menor. Lo mismo vale para la reposición: si otra cotización aceptada antes espera ese producto, se completa primero.
 
 ---
 
@@ -269,7 +279,7 @@ demo1-generador-documentos/
 │   ├── escenario_demo.py      ← escenario COT-015 v1 → v2 → aceptaciones
 │   └── crear_planilla_prueba.py   ← planilla de prueba de otro rubro, con errores a propósito
 ├── Abrir_prueba.bat           ← abre el programa con la planilla de prueba
-├── tests/                     ← 191 tests con pytest (solo usan carpetas temporales)
+├── tests/                     ← 218 tests con pytest (solo usan carpetas temporales)
 ├── datos_ejemplo/             ← planilla y logo ficticios (no se modifican)
 ├── datos/                     ← planilla de trabajo y respaldos (no se sube al repo)
 ├── salida/                    ← PDF generados (no se suben al repo)
@@ -319,6 +329,7 @@ Con otra planilla, los PDF quedan en una carpeta `salida/` junto a ella (aquí, 
 - [x] Una sola app con pestañas y reporte de errores con hoja, celda y cómo corregir
 - [x] Versiones de cotización, hoja Registro y validación de aceptaciones
 - [x] Registrar la aceptación de una cotización desde el programa
+- [x] Aceptar con stock insuficiente (descuento parcial) y registrar la reposición
 - [ ] Registrar un rechazo desde el programa (hoy se cambia en el Excel)
 - [ ] Buscar y reimprimir cotizaciones anteriores desde el formulario
 - [ ] Empaquetar como `.exe` con PyInstaller (sin instalar Python)

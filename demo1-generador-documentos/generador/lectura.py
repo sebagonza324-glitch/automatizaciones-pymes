@@ -34,8 +34,10 @@ COLUMNAS_COTIZACIONES = [
     "email", "observaciones", "estado", "stock_descontado",
 ]
 # Columnas de versiones: si la planilla es antigua y no las tiene, se leen vacías.
-OPCIONALES_COTIZACIONES = ["version", "validez_dias", "vence", "total", "fecha_respuesta"]
-TEXTO_COTIZACIONES = ["rut_cliente", "razon_social", "contacto", "email", "observaciones", "estado"]
+OPCIONALES_COTIZACIONES = ["version", "validez_dias", "vence", "total", "fecha_respuesta",
+                           "falta_stock"]
+TEXTO_COTIZACIONES = ["rut_cliente", "razon_social", "contacto", "email", "observaciones", "estado",
+                      "falta_stock"]
 
 COLUMNAS_DETALLE = ["n_cotizacion", "codigo", "cantidad"]   # lo único que escribe el usuario
 OPCIONALES_DETALLE = ["version", "precio_emitido"]
