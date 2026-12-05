@@ -59,6 +59,7 @@ La primera vez se crea `datos/cotizaciones.xlsx` (y `datos/assets/` con el logo)
 
 Botón **▶ Procesar planilla**. Hace, en orden:
 1. **Revisa la hoja Empresa.** Si falta un dato obligatorio, se detiene **sin generar nada** (y el formulario queda bloqueado hasta corregirla).
+   También **revisa el Inventario completo**, aunque ningún producto se esté cotizando: precios vacíos o no válidos, stock negativo y códigos repetidos aparecen como advertencias con su celda (por ejemplo `Inventario E5`).
 2. **Valida cada cotización** contra el Inventario, y que no haya más de una versión aceptada por cotización.
 3. **Genera los PDF nuevos.** Las versiones escritas a mano en el Excel se congelan la primera vez (precio, vigencia y total). Los PDF que ya existen **no se sobrescriben**, porque son lo que se le envió al cliente con los precios de ese día.
 4. **Mueve el stock** según el estado de cada cotización (ver más abajo).
@@ -183,6 +184,7 @@ La planilla tiene 5 hojas. Las columnas con **encabezado azul** las llena el usu
 | CEM-25 | Cemento saco 25 kg | saco | 5490 | 120 |
 
 - **Los precios van con IVA incluido.** Al cambiar un precio aquí, las cotizaciones y versiones **nuevas** usan el precio nuevo; las ya emitidas conservan el suyo.
+- Si un precio está vacío, el producto no aparece en el formulario y una cotización que lo use no genera PDF. Un stock negativo no permite aceptar cotizaciones con ese producto. Ambos casos, y los códigos repetidos, se avisan con su celda al procesar.
 - El código debe ser único. El `stock` lo actualiza el programa al aceptar o rechazar cotizaciones; también se puede corregir a mano (por ejemplo, cuando llega mercadería).
 
 ### 3. `Cotizaciones`: una fila por versión de cotización
@@ -263,12 +265,15 @@ demo1-generador-documentos/
 │   └── pdf.py                 ← diseño del documento (reportlab)
 ├── herramientas/
 │   ├── crear_planilla_ejemplo.py  ← crea la planilla y el logo de ejemplo
-│   └── escenario_demo.py      ← escenario COT-015 v1 → v2 → aceptaciones
-├── tests/                     ← 165 tests con pytest (solo usan carpetas temporales)
+│   ├── escenario_demo.py      ← escenario COT-015 v1 → v2 → aceptaciones
+│   └── crear_planilla_prueba.py   ← planilla de prueba de otro rubro, con errores a propósito
+├── Abrir_prueba.bat           ← abre el programa con la planilla de prueba
+├── tests/                     ← 183 tests con pytest (solo usan carpetas temporales)
 ├── datos_ejemplo/             ← planilla y logo ficticios (no se modifican)
 ├── datos/                     ← planilla de trabajo y respaldos (no se sube al repo)
 ├── salida/                    ← PDF generados (no se suben al repo)
-└── demo_escenario/            ← resultado del escenario de prueba (no se sube al repo)
+├── demo_escenario/            ← resultado del escenario de prueba (no se sube al repo)
+└── pruebas/                   ← planilla de prueba y sus PDF (no se sube al repo)
 ```
 
 ## Instalación (desarrollo)
@@ -282,9 +287,20 @@ pip install -r requirements.txt
 pytest                                       # ejecutar los tests
 python -m herramientas.crear_planilla_ejemplo  # regenerar la planilla de ejemplo
 python -m herramientas.escenario_demo          # escenario de versiones y aceptaciones
+python -m herramientas.crear_planilla_prueba   # planilla de prueba (distribuidora de alimentos)
 ```
 
-Los tests trabajan solo en carpetas temporales. `tests/conftest.py` compara `datos/`, `salida/`, `datos_ejemplo/` y `demo_escenario/` antes y después de ejecutarlos, y la ejecución falla si algún test escribió en ellas.
+Los tests trabajan solo en carpetas temporales. `tests/conftest.py` compara `datos/`, `salida/`, `datos_ejemplo/` y `demo_escenario/` antes y después de ejecutarlos, y la ejecución falla si algún test escribió en ellas. `tests/test_app.py` abre la ventana de verdad y la cierra sola; por eso `pytest.ini` usa `--capture=sys`, ya que en Windows la captura por defecto impide a Tcl/Tk leer sus archivos.
+
+### Probar con otra planilla
+
+`python -m herramientas.crear_planilla_prueba` crea `pruebas/planilla_distribuidora.xlsx`: una distribuidora de alimentos ficticia, con 20 productos, otros clientes y tres errores a propósito en el Inventario (precio vacío, código repetido y stock negativo). Para abrirla **sin tocar la planilla real**:
+
+- doble clic en `Abrir_prueba.bat`, o
+- `python app.py pruebas/planilla_distribuidora.xlsx` (la ventana lo indica con **[PRUEBA: ...]** en el título), o
+- `python generar.py pruebas/planilla_distribuidora.xlsx` (versión de consola).
+
+Con otra planilla, los PDF quedan en una carpeta `salida/` junto a ella (aquí, `pruebas/salida/`), no en la carpeta `salida/` real.
 
 ## Limitaciones conocidas
 

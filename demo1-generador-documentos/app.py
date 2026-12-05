@@ -22,15 +22,19 @@ Programa de cotizaciones con tres pestañas:
      que valida la versión que aceptó el cliente antes de marcarla.
 
 Uso:  python app.py   (o doble clic en Abrir_cotizaciones.bat)
+      python app.py pruebas/planilla_distribuidora.xlsx   (abre otra planilla;
+      sus PDF quedan en pruebas/salida y no se toca la planilla real)
 
 Se usa tkinter, que viene incluido con Python: no hay que instalar nada y
 se puede empaquetar como .exe.
 """
 
 import os
+import sys
 import tkinter as tk
 import traceback
 from datetime import date, datetime
+from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
 from generador.calculos import calcular_totales, formato_cantidad, formato_pesos, total_linea
@@ -55,6 +59,12 @@ NARANJO = "#B45F06"
 AZUL = "#1F4E78"
 GRIS = "#666666"
 SEPARADOR = " — "   # separa código y descripción en la lista de productos
+
+
+def _es_numero(valor):
+    """True si es int/float real: descarta None, texto y NaN (NaN != NaN)."""
+    return (isinstance(valor, (int, float)) and not isinstance(valor, bool)
+            and valor == valor)
 
 
 def _abrir(ruta):
@@ -91,12 +101,13 @@ class PestanaCotizacion(ttk.Frame):
         self.planilla = planilla
         self.empresa = planilla.empresa
         self.inventario = planilla.inventario
+        # Solo se ofrecen productos con precio y stock numéricos. Ojo: una celda
+        # vacía llega como NaN, que ES un float; por eso se usa _es_numero().
         self.opciones = [
             f"{p['codigo']}{SEPARADOR}{p['descripcion']} "
             f"({formato_pesos(p['precio_unitario_iva'])} · stock {formato_cantidad(p['stock'])})"
             for p in self.inventario.values()
-            if isinstance(p.get("precio_unitario_iva"), (int, float))
-            and isinstance(p.get("stock"), (int, float)) and p["stock"] == p["stock"]
+            if _es_numero(p.get("precio_unitario_iva")) and _es_numero(p.get("stock"))
         ]
         # Clientes conocidos, por RUT (queda la cotización más reciente).
         self.clientes = {}
@@ -704,7 +715,7 @@ class PestanaProcesar(ttk.Frame):
         self.winfo_toplevel().config(cursor="watch")
         self.update_idletasks()
         try:
-            resultado = procesar_planilla(self.ruta)
+            resultado = procesar_planilla(self.ruta, CARPETA_SALIDA)
         except (FileNotFoundError, ValueError) as e:
             messagebox.showerror("No se pudo leer la planilla", str(e))
             return
@@ -742,7 +753,8 @@ class PestanaProcesar(ttk.Frame):
         self.avisos_por_fila = {}
         for a in res.avisos:
             tipo = "✗ Error" if a.nivel == ERROR else "⚠ Advertencia"
-            cliente = a.cliente or ("Datos de la empresa" if a.donde.startswith("Empresa") else "")
+            cliente = a.cliente or ("Datos de la empresa" if a.donde.startswith("Empresa")
+                                    else "Inventario" if a.donde.startswith("Inventario") else "")
             fila = self.tabla_avisos.insert("", "end", tags=(a.nivel,), values=(
                 tipo, a.codigo, cliente, a.donde, a.mensaje))
             self.avisos_por_fila[fila] = a
@@ -1006,10 +1018,11 @@ class PestanaRegistro(ttk.Frame):
 class App(tk.Tk):
     """Ventana con las tres pestañas."""
 
-    def __init__(self, planilla):
+    def __init__(self, planilla, etiqueta=""):
         super().__init__()
         self.ruta = planilla.ruta
-        self.title(f"Cotizaciones · {planilla.empresa.get('razon_social', '')}")
+        self.etiqueta = etiqueta   # por ejemplo "   [PRUEBA: planilla_distribuidora.xlsx]"
+        self.title(f"Cotizaciones · {planilla.empresa.get('razon_social', '')}{self.etiqueta}")
         self.minsize(1040, 720)
         self.geometry("1200x780")
 
@@ -1058,7 +1071,7 @@ class App(tk.Tk):
         self._ultima_modificacion = self._fecha_archivo()
         errores, _ = validar_empresa(planilla.empresa, planilla.carpeta)
         self.pestanas.tab(self.cotizacion, state="disabled" if errores else "normal")
-        self.title(f"Cotizaciones · {planilla.empresa.get('razon_social', '')}")
+        self.title(f"Cotizaciones · {planilla.empresa.get('razon_social', '')}{self.etiqueta}")
 
     def _al_cambiar_pestana(self, _evento=None):
         if self.pestanas.select() == str(self.registro):
@@ -1089,8 +1102,24 @@ def main():
     except Exception:
         pass
 
+    # python app.py ruta/a/otra_planilla.xlsx -> abre otra planilla (por ejemplo,
+    # una de pruebas). Sus PDF van a una carpeta "salida" junto a ella, así no se
+    # toca la planilla de trabajo (datos/) ni los PDF reales (salida/).
+    global CARPETA_SALIDA
+    otra_planilla = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    if otra_planilla is not None and not otra_planilla.is_file():
+        raiz = tk.Tk()
+        raiz.withdraw()
+        messagebox.showerror("No se encontró la planilla", str(otra_planilla))
+        raiz.destroy()
+        return
+
     try:
-        ruta = preparar_planilla()
+        if otra_planilla:
+            ruta = otra_planilla
+            CARPETA_SALIDA = ruta.parent / "salida"
+        else:
+            ruta = preparar_planilla()
         respaldo = asegurar_estructura(ruta)   # planillas antiguas: versiones y Registro
         planilla = leer_planilla(ruta)
     except PermissionError:
@@ -1110,7 +1139,7 @@ def main():
         raiz.destroy()
         return
 
-    app = App(planilla)
+    app = App(planilla, f"   [PRUEBA: {ruta.name}]" if otra_planilla else "")
     if respaldo:
         app.after(300, lambda: messagebox.showinfo(
             "Planilla actualizada",

@@ -16,6 +16,9 @@ dist/
 # --- Resultado del escenario de prueba (se crea con python -m herramientas.escenario_demo) ---
 **/demo_escenario/
 
+# --- Planilla de prueba de otro rubro (python -m herramientas.crear_planilla_prueba) ---
+**/pruebas/
+
 # --- Datos: NUNCA subir planillas reales de clientes ---
 # Planilla de trabajo que usa el formulario (se crea sola al primer uso)
 **/datos/

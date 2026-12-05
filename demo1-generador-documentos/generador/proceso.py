@@ -8,8 +8,10 @@ permite tener dos interfaces con exactamente el mismo comportamiento, y
 testear la lógica sin abrir ventanas.
 
 Pasos:
-  1. Revisa la hoja Empresa. Si falta algo obligatorio, se detiene sin
-     generar nada (todos los PDF saldrían incompletos).
+  1. Revisa la hoja Inventario completa (precios vacíos, stock negativo,
+     códigos repetidos: advertencias con su celda) y la hoja Empresa. Si a
+     Empresa le falta algo obligatorio, se detiene sin generar nada (todos
+     los PDF saldrían incompletos).
   2. Valida cada versión de cotización contra el Inventario, y que no haya
      más de una versión aceptada por cotización.
   3. Congela las versiones nuevas escritas a mano en Excel (precio_emitido,
@@ -32,7 +34,7 @@ from .lectura import leer_planilla
 from .pdf import fecha_vencimiento, generar_pdf, nombre_archivo
 from .plantilla import CAMPO_ACEPTAR_REEMPLAZADA, letra_columna
 from .registro import calcular, escribir_registro
-from .validaciones import validar_cotizacion, validar_empresa
+from .validaciones import validar_cotizacion, validar_empresa, validar_inventario
 from .versiones import (ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO, agrupar_por_numero, clave,
                         codigo_cotizacion, leer_si_no, numero_texto)
 
@@ -215,6 +217,9 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
 
     # Problemas de filas sueltas detectados al leer (siempre advertencias)
     res.avisos += [_aviso(ADVERTENCIA, p) for p in planilla.advertencias]
+
+    # Revisión completa del Inventario, aunque ningún producto se esté cotizando
+    res.avisos += [_aviso(ADVERTENCIA, p) for p in validar_inventario(planilla.inventario)]
 
     # --- 1. Empresa ---
     errores, advertencias = validar_empresa(planilla.empresa, planilla.carpeta)

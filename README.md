@@ -5,7 +5,7 @@
 **Herramientas simples para que las pequeñas empresas chilenas dejen de escribir los mismos datos dos o tres veces.**
 
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-165%20pasando-2EA44F?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-183%20pasando-2EA44F?logo=pytest&logoColor=white)
 ![Excel](https://img.shields.io/badge/Excel-openpyxl%20·%20pandas-217346?logo=microsoftexcel&logoColor=white)
 ![PDF](https://img.shields.io/badge/PDF-reportlab-B3261E)
 ![Interfaz](https://img.shields.io/badge/interfaz-tkinter-1F4E78)
@@ -66,6 +66,7 @@ Este repositorio reúne demos de **"pegamento"**: programas pequeños que conect
 - **Versiones de cotización.** Corregir una cotización enviada crea COT-015-v2 con su propio PDF; la v1 conserva para siempre sus precios, su total y su fecha de vigencia.
 - **Registro de estados.** Una hoja "Registro" muestra cada versión como Vigente, Vencida (se calcula sola con la fecha), Reemplazada por vX, Aceptada o Pendiente revisión Ventas.
 - **Aceptaciones validadas.** Al registrar qué versión aceptó el cliente, el programa revisa que sea la más reciente y que siga vigente; si no, muestra una alerta y la deja pendiente para Ventas. Solo puede haber una versión aceptada, y cada ferretería decide si acepta versiones reemplazadas que siguen vigentes.
+- **Inventario revisado completo.** Al procesar se avisan los precios vacíos, el stock negativo y los códigos repetidos, con su celda, aunque ningún producto se esté cotizando.
 - **Errores que se entienden.** Cada problema dice dónde está (por ejemplo `Detalle B16`) y cómo arreglarlo.
 - **Excel amigable.** Tiene listas desplegables de códigos y fórmulas **BUSCARV** que muestran el precio mientras se escribe.
 
@@ -203,7 +204,7 @@ automatizaciones-pymes/
     │   ├── escritura.py        ← guardar en Excel conservando el formato
     │   └── plantilla.py        ← hojas, fórmulas BUSCARV y listas desplegables
     ├── herramientas/           ← planilla de ejemplo y escenario de prueba
-    ├── tests/                  ← 165 tests con pytest
+    ├── tests/                  ← 183 tests con pytest
     └── datos_ejemplo/          ← planilla y logo ficticios
 ```
 
@@ -214,7 +215,7 @@ cd demo1-generador-documentos
 pytest
 ```
 
-Los **165 tests** cubren: el algoritmo del RUT (incluidos los RUT que terminan en K y entradas inválidas), el redondeo del IVA, la validación de la hoja Empresa, los códigos que no existen, los movimientos de stock (por ejemplo, dos cotizaciones aceptadas compitiendo por las mismas unidades), la ubicación exacta de cada error, la generación de PDF con y sin logo, y las versiones: precios congelados, estados con fechas fijas, las reglas de aceptación, el escenario completo y la conversión de planillas antiguas con respaldo.
+Los **183 tests** cubren: el algoritmo del RUT (incluidos los RUT que terminan en K y entradas inválidas), el redondeo del IVA, la validación de la hoja Empresa, los códigos que no existen, los movimientos de stock (por ejemplo, dos cotizaciones aceptadas compitiendo por las mismas unidades), la ubicación exacta de cada error, la generación de PDF con y sin logo, y las versiones: precios congelados, estados con fechas fijas, las reglas de aceptación, el escenario completo, la conversión de planillas antiguas con respaldo, la revisión del Inventario (precio vacío, stock negativo y código repetido, cada uno con su celda) y la apertura real de la ventana con un precio vacío.
 
 Los tests solo usan carpetas temporales: `tests/conftest.py` revisa que no se haya escrito nada en las carpetas reales del proyecto.
 

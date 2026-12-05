@@ -10,7 +10,8 @@ mañana) o para usarla desde la terminal.
 
 Uso:
     python generar.py                       -> usa datos/cotizaciones.xlsx
-    python generar.py ruta/a/planilla.xlsx  -> usa otra planilla
+    python generar.py ruta/a/planilla.xlsx  -> usa otra planilla; sus PDF quedan en
+                                               ruta/a/salida (no en la carpeta salida real)
 """
 
 import sys
@@ -36,10 +37,17 @@ def _imprimir_avisos(avisos):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")   # tildes y ñ en la consola de Windows
 
-    ruta = Path(sys.argv[1]) if len(sys.argv) > 1 else preparar_planilla()
+    if len(sys.argv) > 1:
+        # Otra planilla (por ejemplo, una de pruebas): sus PDF van a una carpeta
+        # "salida" junto a ella, para no mezclarlos con los PDF reales.
+        ruta = Path(sys.argv[1]).resolve()
+        carpeta_salida = ruta.parent / "salida"
+    else:
+        ruta = preparar_planilla()
+        carpeta_salida = CARPETA_SALIDA
     print(f"Planilla: {ruta}")
     try:
-        res = procesar_planilla(ruta)
+        res = procesar_planilla(ruta, carpeta_salida)
     except (FileNotFoundError, ValueError) as e:
         print(f"\nERROR: no se pudo leer la planilla: {e}")
         return 1
@@ -80,7 +88,7 @@ def main():
         _titulo("Registro de cotizaciones (hoja Registro)")
         print(tabla_texto(res.registro))
 
-    print(f"\nLos PDF están en: {CARPETA_SALIDA}")
+    print(f"\nLos PDF están en: {carpeta_salida}")
     return 0
 
 

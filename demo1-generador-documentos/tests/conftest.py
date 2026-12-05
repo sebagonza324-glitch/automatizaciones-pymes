@@ -13,7 +13,7 @@ import pytest
 
 from generador.config import CARPETA_DEMO
 
-CARPETAS_PROTEGIDAS = ["datos", "salida", "datos_ejemplo", "demo_escenario"]
+CARPETAS_PROTEGIDAS = ["datos", "salida", "datos_ejemplo", "demo_escenario", "pruebas"]
 
 
 def _foto():
