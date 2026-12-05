@@ -23,7 +23,7 @@ from datetime import date
 from PIL import Image, ImageDraw, ImageFont
 
 from generador.config import PLANILLA_EJEMPLO
-from generador.plantilla import crear_planilla
+from generador.plantilla import FILA_CONFIG_ACEPTAR, crear_planilla
 
 
 def _rut(numero, dv=None):
@@ -52,6 +52,7 @@ EMPRESA = [
     ("condiciones_pago", "50% al confirmar el pedido y 50% contra entrega. "
                          "Transferencia bancaria o efectivo.",
      "Obligatorio. Se imprime al pie de cada cotización."),
+    FILA_CONFIG_ACEPTAR,   # regla de aceptación de versiones (por defecto "no")
 ]
 
 INVENTARIO = [
@@ -117,20 +118,20 @@ DETALLE = [
 ]
 
 
-def crear_logo(ruta):
-    """Logo ficticio simple: cuadrado azul redondeado con las iniciales."""
+def crear_logo(ruta, iniciales="EM", fondo="#1F4E78", borde="#F2A900"):
+    """Logo ficticio simple: cuadrado de color redondeado con las iniciales."""
     escala = 4   # se dibuja grande y se achica, para bordes suaves
     lado = 160 * escala
     img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, lado - 1, lado - 1), radius=32 * escala, fill="#1F4E78")
+    d.rounded_rectangle((0, 0, lado - 1, lado - 1), radius=32 * escala, fill=fondo)
     d.rounded_rectangle((14 * escala, 14 * escala, lado - 14 * escala, lado - 14 * escala),
-                        radius=22 * escala, outline="#F2A900", width=5 * escala)
+                        radius=22 * escala, outline=borde, width=5 * escala)
     try:
         fuente = ImageFont.truetype("arialbd.ttf", 70 * escala)
     except OSError:
         fuente = ImageFont.load_default(size=70 * escala)
-    d.text((lado / 2, lado / 2), "EM", font=fuente, fill="white", anchor="mm")
+    d.text((lado / 2, lado / 2), iniciales, font=fuente, fill="white", anchor="mm")
     img.resize((160, 160), Image.LANCZOS).save(ruta)
 
 

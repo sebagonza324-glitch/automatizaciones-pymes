@@ -45,8 +45,8 @@ def test_logo_danado_no_rompe_el_pdf(tmp_path):
 
 
 @pytest.mark.parametrize("razon, esperado", [
-    ("Gasfitería Rápida SpA", "cotizacion_1_Gasfiteria_Rapida_SpA.pdf"),
-    ("Muñoz & Cía. Ltda.", "cotizacion_1_Munoz_Cia_Ltda.pdf"),
+    ("Gasfitería Rápida SpA", "cotizacion_COT-001-v1_Gasfiteria_Rapida_SpA.pdf"),
+    ("Muñoz & Cía. Ltda.", "cotizacion_COT-001-v1_Munoz_Cia_Ltda.pdf"),
 ])
 def test_nombre_archivo_sin_tildes(razon, esperado):
     assert nombre_archivo({**COTIZACION, "razon_social": razon}) == esperado

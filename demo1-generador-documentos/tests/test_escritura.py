@@ -28,8 +28,9 @@ def planilla(tmp_path):
 
 # --- Estructura de la planilla de ejemplo ---
 
-def test_planilla_tiene_las_cuatro_hojas(planilla):
-    assert load_workbook(planilla).sheetnames == ["Cotizaciones", "Detalle", "Inventario", "Empresa"]
+def test_planilla_tiene_las_cinco_hojas(planilla):
+    assert load_workbook(planilla).sheetnames == ["Cotizaciones", "Registro", "Detalle",
+                                                  "Inventario", "Empresa"]
 
 
 def test_detalle_tiene_lista_desplegable_de_codigos(planilla):
@@ -61,7 +62,8 @@ def test_lectura_ignora_filas_precargadas_vacias(planilla):
 def test_lectura_no_usa_las_formulas(planilla):
     """Detalle solo aporta código y cantidad; lo demás viene del Inventario."""
     p = leer_planilla(planilla)
-    assert p.cotizaciones[0]["items"][0] == {"codigo": "CEM-25", "cantidad": 40, "fila": 2}
+    assert p.cotizaciones[0]["items"][0] == {"codigo": "CEM-25", "cantidad": 40,
+                                             "precio_emitido": None, "fila": 2}
 
 
 def test_logo_relativo_a_la_planilla(planilla):
@@ -87,15 +89,17 @@ def test_guardar_y_volver_a_leer(planilla):
     nueva = p.cotizaciones[-1]
     assert nueva["n_cotizacion"] == 1008
     assert nueva["fecha"] == date(2026, 11, 26)
-    assert nueva["items"] == [{"codigo": "CEM-25", "cantidad": 3, "fila": 20},
-                              {"codigo": "GUA-01", "cantidad": 2, "fila": 21}]
+    assert nueva["version"] == 1                     # sin versión = v1
+    assert nueva["items"] == [
+        {"codigo": "CEM-25", "cantidad": 3, "precio_emitido": None, "fila": 20},
+        {"codigo": "GUA-01", "cantidad": 2, "precio_emitido": None, "fila": 21}]
     assert siguiente_numero(planilla) == 1009
 
     # Se escribió en la primera fila libre (no después de las 500 pre-cargadas)
-    # y la lista desplegable sigue existiendo.
+    # y las listas desplegables siguen existiendo (código, cantidad y versión).
     ws = load_workbook(planilla)["Detalle"]
     assert ws.cell(row=20, column=1).value == 1008
-    assert len(ws.data_validations.dataValidation) == 2
+    assert len(ws.data_validations.dataValidation) == 3
 
 
 def test_aplicar_movimientos_descuenta_y_marca(planilla):

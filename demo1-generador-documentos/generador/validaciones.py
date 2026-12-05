@@ -11,7 +11,7 @@ hacer con esa información (por ejemplo, juntar todo en un reporte final).
 import math
 import re
 
-from .plantilla import ESTADOS
+from .plantilla import ESTADOS, letra_columna
 
 
 class Problema(str):
@@ -120,6 +120,8 @@ CAMPOS_EMPRESA_OBLIGATORIOS = [
     "razon_social", "rut", "direccion", "telefono", "email", "validez_dias", "condiciones_pago",
 ]
 EXTENSIONES_LOGO = {".png", ".jpg", ".jpeg"}
+VALORES_SI_NO = {"sí", "si", "s", "no", "n", "true", "false", "verdadero", "falso", "1", "0",
+                 "yes"}
 
 
 def validar_empresa(empresa, carpeta_planilla):
@@ -161,6 +163,15 @@ def validar_empresa(empresa, carpeta_planilla):
                 f"(tiene {empresa['validez_dias']})", campo="validez_dias",
                 ayuda="Escriba solo el número de días, por ejemplo 15."))
 
+    # Regla de aceptación de versiones (ver versiones.py). Opcional: si falta, vale "no".
+    regla = str(empresa.get("aceptar_reemplazada_vigente", "") or "").strip().lower()
+    if regla and regla not in VALORES_SI_NO:
+        advertencias.append(Problema(
+            f"'aceptar_reemplazada_vigente' debe ser 'sí' o 'no' (tiene {regla}); se usa 'no'",
+            campo="aceptar_reemplazada_vigente",
+            ayuda="Escriba 'sí' para permitir aceptar versiones reemplazadas que siguen "
+                  "vigentes, o 'no' para enviarlas a revisión de Ventas."))
+
     logo = empresa.get("logo", "")
     if logo:
         ruta = carpeta_planilla / logo
@@ -175,6 +186,50 @@ def validar_empresa(empresa, carpeta_planilla):
                 ayuda="Guarde el logo como .png o .jpg y actualice la ruta."))
 
     return errores, advertencias
+
+
+# ----------------------------------------------------------------------
+# Hoja Inventario
+# ----------------------------------------------------------------------
+def validar_inventario(inventario):
+    """
+    Revisa TODOS los productos del Inventario, aunque ninguna cotización los
+    use todavía. Retorna una lista de advertencias, cada una con su celda:
+
+        - precio vacío, con texto, o 0 / negativo   -> "Inventario D12"
+        - stock negativo                            -> "Inventario E7"
+
+    Son advertencias (no errores) porque no impiden generar las demás
+    cotizaciones: si una cotización usa un producto sin precio, eso ya es un
+    ERROR de esa cotización (ver validar_cotizacion). Un stock negativo
+    tampoco se descuenta: calcular_movimientos() lo trata como "no alcanza".
+
+    Los códigos repetidos se avisan al leer la hoja (lectura.py), porque ahí
+    se decide cuál fila se usa.
+    """
+    letra_precio = letra_columna("Inventario", "precio_unitario_iva")
+    letra_stock = letra_columna("Inventario", "stock")
+    advertencias = []
+    for codigo, producto in inventario.items():
+        fila = producto.get("fila")
+        precio = producto.get("precio_unitario_iva")
+        if not _es_numero_positivo(precio):
+            vacio = precio is None or (isinstance(precio, float) and math.isnan(precio))
+            detalle = "no tiene precio" if vacio else f"tiene un precio no válido ({precio})"
+            advertencias.append(Problema(
+                f"El producto {codigo} {detalle}: no se puede cotizar",
+                celda=f"Inventario {letra_precio}{fila}",
+                ayuda=f"Escriba el precio con IVA de {codigo}, un número mayor que 0. "
+                      "Mientras tanto no aparece en la lista del formulario."))
+        stock = producto.get("stock")
+        if _es_numero(stock) and stock < 0:
+            advertencias.append(Problema(
+                f"El producto {codigo} tiene stock negativo ({_num(stock)})",
+                celda=f"Inventario {letra_stock}{fila}",
+                ayuda="El stock no puede ser menor que 0. Cuente las unidades reales y "
+                      "corrija la celda; mientras tanto no se puede aceptar una cotización "
+                      "con este producto."))
+    return advertencias
 
 
 # ----------------------------------------------------------------------
