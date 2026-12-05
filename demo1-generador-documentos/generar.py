@@ -18,6 +18,7 @@ from pathlib import Path
 
 from generador.config import CARPETA_SALIDA, preparar_planilla
 from generador.proceso import procesar_planilla
+from generador.registro import tabla_texto
 
 
 def _titulo(texto):
@@ -26,7 +27,7 @@ def _titulo(texto):
 
 def _imprimir_avisos(avisos):
     for a in avisos:
-        cotizacion = f"N° {a.n_cotizacion} · " if a.n_cotizacion else ""
+        cotizacion = f"{a.codigo} · " if a.codigo else ""
         print(f"  {cotizacion}[{a.donde}] {a.mensaje}")
         if a.ayuda:
             print(f"      -> {a.ayuda}")
@@ -43,23 +44,27 @@ def main():
         print(f"\nERROR: no se pudo leer la planilla: {e}")
         return 1
 
+    if res.respaldo:
+        print("La planilla se actualizó para usar versiones y Registro.")
+        print(f"Copia de respaldo del original: {res.respaldo}")
+
     if res.empresa_bloqueada:
         _titulo("ERROR en la hoja Empresa: no se generó ningún PDF ni se movió stock")
         _imprimir_avisos(res.avisos)
         return 1
 
     _titulo("PDF")
-    for n, ruta_pdf in res.pdfs_nuevos:
-        print(f"  [OK] N° {n} -> {ruta_pdf.name}")
-    for n, _ in res.pdfs_existentes:
-        print(f"  [--] N° {n}: ya generada, se mantiene la original")
+    for codigo, ruta_pdf in res.pdfs_nuevos:
+        print(f"  [OK] {codigo} -> {ruta_pdf.name}")
+    for codigo, _ in res.pdfs_existentes:
+        print(f"  [--] {codigo}: ya generada, se mantiene la original")
 
     if res.descontadas or res.devueltas:
         _titulo("Stock")
-        for n in res.descontadas:
-            print(f"  [-] N° {n} aceptada: stock descontado")
-        for n in res.devueltas:
-            print(f"  [+] N° {n} ya no está aceptada: stock devuelto")
+        for codigo in res.descontadas:
+            print(f"  [-] {codigo} aceptada: stock descontado")
+        for codigo in res.devueltas:
+            print(f"  [+] {codigo} ya no está aceptada: stock devuelto")
 
     print(f"\nResumen: {len(res.pdfs_nuevos)} PDF nuevos, "
           f"{len(res.cotizaciones_con_errores)} cotizaciones con errores, "
@@ -70,6 +75,10 @@ def main():
     if res.advertencias:
         _titulo("Advertencias (no impiden generar)")
         _imprimir_avisos(res.advertencias)
+
+    if res.registro:
+        _titulo("Registro de cotizaciones (hoja Registro)")
+        print(tabla_texto(res.registro))
 
     print(f"\nLos PDF están en: {CARPETA_SALIDA}")
     return 0

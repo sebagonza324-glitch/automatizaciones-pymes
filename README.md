@@ -5,7 +5,7 @@
 **Herramientas simples para que las pequeñas empresas chilenas dejen de escribir los mismos datos dos o tres veces.**
 
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-108%20pasando-2EA44F?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-165%20pasando-2EA44F?logo=pytest&logoColor=white)
 ![Excel](https://img.shields.io/badge/Excel-openpyxl%20·%20pandas-217346?logo=microsoftexcel&logoColor=white)
 ![PDF](https://img.shields.io/badge/PDF-reportlab-B3261E)
 ![Interfaz](https://img.shields.io/badge/interfaz-tkinter-1F4E78)
@@ -23,7 +23,7 @@ Este repositorio reúne demos de **"pegamento"**: programas pequeños que conect
 
 | # | Demo | Qué resuelve | Estado |
 |:-:|---|---|:-:|
-| 1 | [**Generador de cotizaciones**](demo1-generador-documentos/) | De una planilla Excel a un PDF profesional, con inventario y stock | Funcional |
+| 1 | [**Generador de cotizaciones**](demo1-generador-documentos/) | De una planilla Excel a un PDF profesional, con inventario, stock y versiones | Funcional |
 | 2 | Conector ventas ↔ inventario | No digitar dos veces una venta | Planificado |
 | 3 | Cobranza automática | Recordatorios según vencimiento y cruce con la cartola del banco | Planificado |
 
@@ -31,7 +31,7 @@ Este repositorio reúne demos de **"pegamento"**: programas pequeños que conect
 
 ## Demo 1 · Generador de cotizaciones
 
-> El vendedor solo escribe **quién es el cliente** y **qué productos quiere (código + cantidad)**. Los precios, las descripciones, el logo, el IVA y las condiciones de pago salen solos, y cuando el cliente acepta, **el stock se descuenta automáticamente**.
+> El vendedor solo escribe **quién es el cliente** y **qué productos quiere (código + cantidad)**. Los precios, las descripciones, el logo, el IVA y las condiciones de pago salen solos, y cuando el cliente acepta, **el stock se descuenta automáticamente**. Si hay que corregir una cotización ya enviada, se crea una **versión nueva** y la original se conserva tal cual.
 
 <table>
   <tr>
@@ -53,6 +53,8 @@ Este repositorio reúne demos de **"pegamento"**: programas pequeños que conect
 | Un RUT mal escrito se descubre cuando el cliente reclama | El RUT se valida **mientras se escribe** |
 | Actualizar el stock a mano después de cada venta | Al marcar la cotización como `aceptada`, el stock baja solo |
 | "¿Por qué no salió esta cotización?" | Un reporte dice **la hoja, la celda y cómo corregirlo** |
+| Corregir una cotización enviada y perder la original | Cada corrección es una **versión nueva** (COT-015-v2) con su propio PDF |
+| El cliente acepta una cotización vieja, con precios que ya no corren | El programa detecta que está **vencida o reemplazada** y la deja pendiente de revisión de Ventas |
 
 ### Funcionalidades
 
@@ -61,8 +63,17 @@ Este repositorio reúne demos de **"pegamento"**: programas pequeños que conect
 - **Inventario con stock.** Se busca un producto escribiendo parte del nombre ("taladro"). Si se cotiza más de lo que hay, el programa avisa pero no bloquea.
 - **PDF profesional.** Incluye logo, datos de la empresa, fecha de validez, condiciones de pago y totales en formato chileno ($1.234.567).
 - **Stock automático y seguro.** Se descuenta al aceptar, **nunca dos veces**, se devuelve si la cotización se rechaza después y **nunca queda negativo**.
+- **Versiones de cotización.** Corregir una cotización enviada crea COT-015-v2 con su propio PDF; la v1 conserva para siempre sus precios, su total y su fecha de vigencia.
+- **Registro de estados.** Una hoja "Registro" muestra cada versión como Vigente, Vencida (se calcula sola con la fecha), Reemplazada por vX, Aceptada o Pendiente revisión Ventas.
+- **Aceptaciones validadas.** Al registrar qué versión aceptó el cliente, el programa revisa que sea la más reciente y que siga vigente; si no, muestra una alerta y la deja pendiente para Ventas. Solo puede haber una versión aceptada, y cada ferretería decide si acepta versiones reemplazadas que siguen vigentes.
 - **Errores que se entienden.** Cada problema dice dónde está (por ejemplo `Detalle B16`) y cómo arreglarlo.
 - **Excel amigable.** Tiene listas desplegables de códigos y fórmulas **BUSCARV** que muestran el precio mientras se escribe.
+
+<div align="center">
+<img src="demo1-generador-documentos/docs/registro.png" alt="Pestaña Registro y aceptaciones con una alerta de versión vencida" width="760">
+<br><sub>Pestaña <b>Registro y aceptaciones</b>: el cliente aceptó la v1, que ya fue reemplazada y venció. El programa no la acepta sola y avisa a Ventas.</sub>
+</div>
+<br>
 
 <div align="center">
 <img src="demo1-generador-documentos/docs/procesar.png" alt="Pestaña Procesar planilla con el reporte de errores" width="760">
@@ -79,16 +90,19 @@ flowchart LR
     V -->|con errores| R["Reporte:<br/>hoja, celda y<br/>cómo corregir"]
     V -->|estado = aceptada| S["Descuento<br/>de stock"]
     S -->|actualiza| X
+    X --> G["Hoja Registro<br/>estados al día de hoy"]
+    A["Registrar<br/>aceptación"] -->|valida versión<br/>y vigencia| X
 ```
 
-La planilla tiene **4 hojas**, y el usuario solo llena lo que le corresponde:
+La planilla tiene **5 hojas**, y el usuario solo llena lo que le corresponde:
 
 | Hoja | Quién la llena | Qué contiene |
 |---|---|---|
 | **Empresa** | El dueño, una sola vez | Razón social, RUT, logo, validez, condiciones de pago |
 | **Inventario** | La empresa, cuando cambian precios o stock | Código, descripción, precio con IVA, stock |
-| **Cotizaciones** | El vendedor (o el formulario) | Cliente y estado: `pendiente` · `aceptada` · `rechazada` |
-| **Detalle** | El vendedor (o el formulario) | Solo **código + cantidad**; el resto lo muestran las fórmulas |
+| **Cotizaciones** | El vendedor (o el formulario) | Una fila por versión: cliente, vigencia y estado |
+| **Detalle** | El vendedor (o el formulario) | Solo **código + cantidad**; el precio de cada versión queda congelado al emitirla |
+| **Registro** | Solo el programa | Historial de versiones con su estado al día de hoy |
 
 La guía completa para llenar la planilla está en el [README de la demo](demo1-generador-documentos/README.md#cómo-llenar-la-planilla).
 
@@ -112,6 +126,8 @@ python app.py
 Para probarlo:
 1. En la pestaña **Procesar planilla**, presiona **▶ Procesar**. Se generan 3 PDF y aparecen los errores que la planilla de ejemplo trae **a propósito**.
 2. En **Nueva cotización**, escribe el RUT `76.123.456-0`: el cliente se completa solo. Agrega "taladro" con cantidad 2 y guarda.
+3. Presiona **Corregir cotización (nueva versión)**, escribe el número que se acaba de crear, cambia la cantidad y guarda: se crea la v2 y en la pestaña **Registro y aceptaciones** la v1 aparece como "Reemplazada por v2".
+4. Para ver el caso completo de versiones y aceptaciones, ejecuta `python -m herramientas.escenario_demo`: crea COT-015 v1, sube el precio del cemento, crea la v2, el cliente acepta la v1 vencida (queda pendiente para Ventas) y luego la v2 (queda aceptada). Muestra el Registro después de cada paso.
 
 ---
 
@@ -142,6 +158,18 @@ Los precios del inventario cambian, pero el PDF que se le envió al cliente es u
 </details>
 
 <details>
+<summary><b>¿Cómo se conservan los precios de una versión antigua?</b></summary>
+<br>
+Antes, el precio se leía del Inventario cada vez que se generaba el PDF. Ahora, al emitir una versión, el programa guarda en la columna <code>precio_emitido</code> el precio usado, junto con la fecha de vencimiento y el total. Si el cemento sube de $5.000 a $5.400, la v1 sigue valiendo $100.000 y la v2 se emite con el precio nuevo. Los estados "Vencida" y "Reemplazada" no se guardan: se calculan cada vez con la fecha de hoy, así que nunca quedan desactualizados.
+</details>
+
+<details>
+<summary><b>¿Cómo se actualizan las planillas que ya existían?</b></summary>
+<br>
+Las columnas de versiones se agregaron <b>al final</b> de cada hoja para no mover las letras de las antiguas. Si el programa encuentra una planilla sin ellas, primero guarda una <b>copia de respaldo</b> del archivo original y luego le agrega lo que falta; las cotizaciones existentes pasan a ser v1.
+</details>
+
+<details>
 <summary><b>¿Cómo sabe cada error en qué celda está?</b></summary>
 <br>
 Al leer el Excel, cada dato recuerda su número de fila. Cada problema se guarda en una clase <code>Problema</code> que <b>hereda de <code>str</code></b>: se comporta como texto (el resto del código no tuvo que cambiar), pero además guarda la columna y una sugerencia para corregirlo. Después se traduce a una celda, por ejemplo <code>Detalle B16</code>.
@@ -160,7 +188,7 @@ Al leer el Excel, cada dato recuerda su número de fila. Cada problema se guarda
 ```
 automatizaciones-pymes/
 └── demo1-generador-documentos/
-    ├── app.py                  ← programa con pestañas (formulario + procesar)
+    ├── app.py                  ← programa con pestañas (formulario, procesar, registro)
     ├── generar.py              ← versión de consola
     ├── generador/
     │   ├── lectura.py          ← Excel → datos de Python
@@ -169,9 +197,13 @@ automatizaciones-pymes/
     │   ├── calculos.py         ← neto, IVA, total
     │   ├── pdf.py              ← diseño del documento
     │   ├── proceso.py          ← "Procesar planilla" sin pantalla
+    │   ├── versiones.py        ← versiones, estados y reglas de aceptación
+    │   ├── registro.py         ← hoja Registro
+    │   ├── operaciones.py      ← emitir, nueva versión, registrar aceptación
     │   ├── escritura.py        ← guardar en Excel conservando el formato
     │   └── plantilla.py        ← hojas, fórmulas BUSCARV y listas desplegables
-    ├── tests/                  ← 108 tests con pytest
+    ├── herramientas/           ← planilla de ejemplo y escenario de prueba
+    ├── tests/                  ← 165 tests con pytest
     └── datos_ejemplo/          ← planilla y logo ficticios
 ```
 
@@ -182,15 +214,18 @@ cd demo1-generador-documentos
 pytest
 ```
 
-Los **108 tests** cubren: el algoritmo del RUT (incluidos los RUT que terminan en K y entradas inválidas), el redondeo del IVA, la validación de la hoja Empresa, los códigos que no existen, los movimientos de stock (por ejemplo, dos cotizaciones aceptadas compitiendo por las mismas unidades), la ubicación exacta de cada error y la generación de PDF con y sin logo.
+Los **165 tests** cubren: el algoritmo del RUT (incluidos los RUT que terminan en K y entradas inválidas), el redondeo del IVA, la validación de la hoja Empresa, los códigos que no existen, los movimientos de stock (por ejemplo, dos cotizaciones aceptadas compitiendo por las mismas unidades), la ubicación exacta de cada error, la generación de PDF con y sin logo, y las versiones: precios congelados, estados con fechas fijas, las reglas de aceptación, el escenario completo y la conversión de planillas antiguas con respaldo.
+
+Los tests solo usan carpetas temporales: `tests/conftest.py` revisa que no se haya escrito nada en las carpetas reales del proyecto.
 
 ---
 
 ## Próximos pasos
 
 - [x] Generador de cotizaciones con formulario, inventario y stock
+- [x] Versiones de cotización, registro de estados y validación de aceptaciones
 - [ ] Empaquetar como `.exe` para usarlo sin instalar Python
-- [ ] Reimprimir cotizaciones anteriores y cambiar su estado desde el programa
+- [ ] Reimprimir cotizaciones anteriores y registrar rechazos desde el programa
 - [ ] **Demo 2:** conector ventas ↔ inventario
 - [ ] **Demo 3:** cobranza automática con recordatorios y cruce con la cartola del banco
 

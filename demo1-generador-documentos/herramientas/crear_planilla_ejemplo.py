@@ -23,7 +23,7 @@ from datetime import date
 from PIL import Image, ImageDraw, ImageFont
 
 from generador.config import PLANILLA_EJEMPLO
-from generador.plantilla import crear_planilla
+from generador.plantilla import FILA_CONFIG_ACEPTAR, crear_planilla
 
 
 def _rut(numero, dv=None):
@@ -52,6 +52,7 @@ EMPRESA = [
     ("condiciones_pago", "50% al confirmar el pedido y 50% contra entrega. "
                          "Transferencia bancaria o efectivo.",
      "Obligatorio. Se imprime al pie de cada cotización."),
+    FILA_CONFIG_ACEPTAR,   # regla de aceptación de versiones (por defecto "no")
 ]
 
 INVENTARIO = [

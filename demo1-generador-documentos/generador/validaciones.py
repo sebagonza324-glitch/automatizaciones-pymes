@@ -120,6 +120,8 @@ CAMPOS_EMPRESA_OBLIGATORIOS = [
     "razon_social", "rut", "direccion", "telefono", "email", "validez_dias", "condiciones_pago",
 ]
 EXTENSIONES_LOGO = {".png", ".jpg", ".jpeg"}
+VALORES_SI_NO = {"sí", "si", "s", "no", "n", "true", "false", "verdadero", "falso", "1", "0",
+                 "yes"}
 
 
 def validar_empresa(empresa, carpeta_planilla):
@@ -160,6 +162,15 @@ def validar_empresa(empresa, carpeta_planilla):
                 f"'validez_dias' debe ser un número entero mayor que 0 "
                 f"(tiene {empresa['validez_dias']})", campo="validez_dias",
                 ayuda="Escriba solo el número de días, por ejemplo 15."))
+
+    # Regla de aceptación de versiones (ver versiones.py). Opcional: si falta, vale "no".
+    regla = str(empresa.get("aceptar_reemplazada_vigente", "") or "").strip().lower()
+    if regla and regla not in VALORES_SI_NO:
+        advertencias.append(Problema(
+            f"'aceptar_reemplazada_vigente' debe ser 'sí' o 'no' (tiene {regla}); se usa 'no'",
+            campo="aceptar_reemplazada_vigente",
+            ayuda="Escriba 'sí' para permitir aceptar versiones reemplazadas que siguen "
+                  "vigentes, o 'no' para enviarlas a revisión de Ventas."))
 
     logo = empresa.get("logo", "")
     if logo:

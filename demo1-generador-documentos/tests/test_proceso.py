@@ -36,9 +36,9 @@ def avisos(res, nivel):
 
 def test_resultado_con_planilla_de_ejemplo(planilla, tmp_path):
     res = procesar_planilla(planilla, tmp_path / "salida")
-    assert [n for n, _ in res.pdfs_nuevos] == [1001, 1002, 1004]   # 1007 rechazada: sin PDF
-    assert res.descontadas == [1001]
-    assert res.cotizaciones_con_errores == [1003, 1005, 1006]
+    assert [c for c, _ in res.pdfs_nuevos] == ["COT-1001-v1", "COT-1002-v1", "COT-1004-v1"]
+    assert res.descontadas == ["COT-1001-v1"]                     # 1007 rechazada: sin PDF
+    assert res.cotizaciones_con_errores == ["COT-1003-v1", "COT-1005-v1", "COT-1006-v1"]
     assert len(res.advertencias) == 1
 
 
@@ -67,7 +67,7 @@ def test_segunda_vez_no_repite_pdf_ni_stock(planilla, tmp_path):
     procesar_planilla(planilla, tmp_path / "salida")
     res = procesar_planilla(planilla, tmp_path / "salida")
     assert res.pdfs_nuevos == [] and res.descontadas == []
-    assert [n for n, _ in res.pdfs_existentes] == [1001, 1002, 1004]
+    assert [c for c, _ in res.pdfs_existentes] == ["COT-1001-v1", "COT-1002-v1", "COT-1004-v1"]
     assert leer_planilla(planilla).inventario["TAL-01"]["stock"] == 2   # 4 - 2, una sola vez
 
 

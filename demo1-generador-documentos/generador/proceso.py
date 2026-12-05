@@ -10,23 +10,31 @@ testear la lógica sin abrir ventanas.
 Pasos:
   1. Revisa la hoja Empresa. Si falta algo obligatorio, se detiene sin
      generar nada (todos los PDF saldrían incompletos).
-  2. Valida cada cotización contra el Inventario.
-  3. Genera el PDF de cada cotización correcta que todavía no tenga PDF.
+  2. Valida cada versión de cotización contra el Inventario, y que no haya
+     más de una versión aceptada por cotización.
+  3. Congela las versiones nuevas escritas a mano en Excel (precio_emitido,
+     vigencia y total) y genera el PDF de cada versión que no lo tenga.
      Los PDF que ya existen NO se sobrescriben: son lo que se le envió al
      cliente, con los precios de ese día.
   4. Mueve el stock: descuenta las aceptadas y devuelve las que dejaron de estarlo.
+  5. Actualiza la hoja Registro (estados al día de hoy: Vigente, Vencida...).
 """
 
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
+from .calculos import calcular_totales
 from .config import CARPETA_SALIDA
-from .escritura import aplicar_movimientos
+from .escritura import aplicar_movimientos, asegurar_estructura, registrar_emisiones
 from .inventario import calcular_movimientos, completar_items
 from .lectura import leer_planilla
-from .pdf import generar_pdf, nombre_archivo
-from .plantilla import letra_columna
+from .pdf import fecha_vencimiento, generar_pdf, nombre_archivo
+from .plantilla import CAMPO_ACEPTAR_REEMPLAZADA, letra_columna
+from .registro import calcular, escribir_registro
 from .validaciones import validar_cotizacion, validar_empresa
+from .versiones import (ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO, agrupar_por_numero, clave,
+                        codigo_cotizacion, leer_si_no, numero_texto)
 
 ERROR = "error"
 ADVERTENCIA = "advertencia"
@@ -41,16 +49,28 @@ class Aviso:
     ayuda: str = ""
     n_cotizacion: int = None
     cliente: str = ""
+    version: int = None
+
+    @property
+    def codigo(self):
+        """'COT-1001-v1', 'COT-1001' si no se sabe la versión, o '' si no es de una cotización."""
+        if self.n_cotizacion is None:
+            return ""
+        if self.version is None:
+            return numero_texto(self.n_cotizacion)
+        return codigo_cotizacion(self.n_cotizacion, self.version)
 
 
 @dataclass
 class Resultado:
     ruta: Path
     avisos: list = field(default_factory=list)
-    pdfs_nuevos: list = field(default_factory=list)        # [(n_cotizacion, Path)]
-    pdfs_existentes: list = field(default_factory=list)    # [(n_cotizacion, Path)]
-    descontadas: list = field(default_factory=list)        # n° de cotizaciones
+    pdfs_nuevos: list = field(default_factory=list)        # [("COT-1001-v1", Path)]
+    pdfs_existentes: list = field(default_factory=list)    # [("COT-1001-v1", Path)]
+    descontadas: list = field(default_factory=list)        # ["COT-1001-v1", ...]
     devueltas: list = field(default_factory=list)
+    registro: list = field(default_factory=list)           # filas de la hoja Registro
+    respaldo: Path = None              # copia del Excel si se convirtió (planilla antigua)
     empresa_bloqueada: bool = False   # True = la hoja Empresa impidió generar
 
     @property
@@ -63,7 +83,8 @@ class Resultado:
 
     @property
     def cotizaciones_con_errores(self):
-        return sorted({a.n_cotizacion for a in self.errores if a.n_cotizacion is not None})
+        """Códigos ('COT-1003-v1') de las versiones que tienen errores."""
+        return sorted({a.codigo for a in self.errores if a.n_cotizacion is not None})
 
 
 def ubicar(problema, cotizacion=None, filas_empresa=None):
@@ -101,17 +122,96 @@ def _aviso(nivel, problema, cotizacion=None, filas_empresa=None):
         ayuda=getattr(problema, "ayuda", ""),
         n_cotizacion=cotizacion["n_cotizacion"] if cotizacion else None,
         cliente=(cotizacion.get("razon_social") or "") if cotizacion else "",
+        version=(cotizacion.get("version") or 1) if cotizacion else None,
     )
 
 
-def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA):
+def _aviso_cotizacion(nivel, mensaje, cot, columna, ayuda):
+    """Aviso de una versión, ubicado en una columna de su fila en Cotizaciones."""
+    return Aviso(nivel, mensaje, donde=f"Cotizaciones {letra_columna('Cotizaciones', columna)}"
+                                       f"{cot['fila']}",
+                 ayuda=ayuda, n_cotizacion=cot["n_cotizacion"], cliente=cot["razon_social"],
+                 version=cot["version"])
+
+
+def _revisar_versiones(validas, permitir_reemplazada):
+    """
+    Reglas entre versiones de una misma cotización (lo que se puede romper
+    editando el Excel a mano):
+      - Más de una versión aceptada -> ERROR en todas (no se mueve stock:
+        Ventas debe decidir cuál vale).
+      - Aceptada una versión reemplazada sin que la regla lo permita -> ADVERTENCIA.
+    Retorna (avisos, claves_bloqueadas).
+    """
+    avisos, bloqueadas = [], set()
+    for n, versiones in agrupar_por_numero(validas).items():
+        aceptadas = [c for c in versiones if c["estado"] == "aceptada"]
+        if len(aceptadas) > 1:
+            lista = ", ".join(f"v{c['version']}" for c in aceptadas)
+            for c in aceptadas:
+                bloqueadas.add(clave(c))
+                avisos.append(_aviso_cotizacion(
+                    ERROR, f"{numero_texto(n)} tiene más de una versión aceptada ({lista}); "
+                           "no se movió stock", c, "estado",
+                    "Solo puede haber una versión aceptada por cotización. Deje 'aceptada' "
+                    "solo la que corresponde y cambie las demás a 'pendiente'."))
+        elif aceptadas and not permitir_reemplazada:
+            c = aceptadas[0]
+            if c["version"] < versiones[-1]["version"]:
+                avisos.append(_aviso_cotizacion(
+                    ADVERTENCIA, f"Está aceptada la v{c['version']}, pero existe la "
+                                 f"v{versiones[-1]['version']}", c, "estado",
+                    "Para que el programa valide las aceptaciones, use «Registrar aceptación» "
+                    "en vez de escribir 'aceptada' a mano. Revise con Ventas."))
+    return avisos, bloqueadas
+
+
+def _necesita_congelar(cot):
+    """True si la versión todavía no tiene vigencia, total o precios congelados."""
+    return (cot.get("vence") is None or cot.get("total") is None
+            or any(i.get("precio_emitido") is None for i in cot["items"]))
+
+
+def _congelar(cot, inventario, validez_empresa):
+    """
+    Congela una versión escrita a mano en Excel la primera vez que se emite:
+    fija precio (solo los que falten), vigencia y total. Retorna lo que hay
+    que escribir en la planilla (ver escritura.registrar_emisiones).
+    """
+    items = completar_items(cot, inventario)
+    precios = {}
+    for item, completo in zip(cot["items"], items):
+        if item.get("precio_emitido") is None:
+            item["precio_emitido"] = completo["precio_unitario_iva"]
+            precios[item["fila"]] = completo["precio_unitario_iva"]
+    cot["vence"] = fecha_vencimiento(cot, validez_empresa)
+    cot["validez_dias"] = cot.get("validez_dias") or (cot["vence"] - cot["fecha"]).days
+    cot["total"] = calcular_totales(items)["total"]
+    return {"clave": clave(cot), "validez_dias": cot["validez_dias"], "vence": cot["vence"],
+            "total": cot["total"], "precios": precios}
+
+
+def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
     """
     Procesa la planilla completa y retorna un Resultado.
     Lanza ValueError / FileNotFoundError si la planilla no se puede leer
     (falta una hoja o una columna): eso hay que arreglarlo antes de todo.
+    'hoy' se puede fijar para los tests (estado Vencida del Registro).
     """
-    planilla = leer_planilla(ruta)
+    hoy = hoy or date.today()
     res = Resultado(ruta=Path(ruta))
+
+    # --- 0. Planillas antiguas: agregar columnas de versiones y hoja Registro ---
+    try:
+        res.respaldo = asegurar_estructura(ruta)   # copia del original si la convierte
+    except PermissionError:
+        res.avisos.append(Aviso(
+            ERROR, "La planilla necesita columnas nuevas (versiones y Registro) y está "
+                   "abierta en Excel", donde="Planilla",
+            ayuda="Cierre el Excel y vuelva a procesar. Se hace una sola vez."))
+        return res
+
+    planilla = leer_planilla(ruta)
 
     # Problemas de filas sueltas detectados al leer (siempre advertencias)
     res.avisos += [_aviso(ADVERTENCIA, p) for p in planilla.advertencias]
@@ -134,47 +234,73 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA):
         if not errores:
             validas.append(cot)
 
-    # --- 3. PDF (solo los nuevos; no para las rechazadas) ---
+    permitir = leer_si_no(planilla.empresa.get(CAMPO_ACEPTAR_REEMPLAZADA),
+                          ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO)
+    avisos_versiones, bloqueadas = _revisar_versiones(validas, permitir)
+    res.avisos += avisos_versiones
+
+    # --- 3. Congelar versiones nuevas y generar PDF (no para las rechazadas) ---
     carpeta_salida = Path(carpeta_salida)
-    carpeta_salida.mkdir(exist_ok=True)
+    carpeta_salida.mkdir(parents=True, exist_ok=True)
     ruta_logo = planilla.ruta_logo()
+    emisiones = []
     for cot in validas:
         if cot["estado"] == "rechazada":
             continue
+        if _necesita_congelar(cot):
+            emisiones.append(_congelar(cot, planilla.inventario, planilla.empresa["validez_dias"]))
+        codigo = codigo_cotizacion(*clave(cot))
         ruta_pdf = carpeta_salida / nombre_archivo(cot)
         if ruta_pdf.exists():
-            res.pdfs_existentes.append((cot["n_cotizacion"], ruta_pdf))
+            res.pdfs_existentes.append((codigo, ruta_pdf))
             continue
         try:
             generar_pdf(planilla.empresa, cot, completar_items(cot, planilla.inventario),
                         ruta_pdf, ruta_logo)
-            res.pdfs_nuevos.append((cot["n_cotizacion"], ruta_pdf))
+            res.pdfs_nuevos.append((codigo, ruta_pdf))
         except PermissionError:
             res.avisos.append(Aviso(
                 ERROR, f"No se pudo guardar {ruta_pdf.name}", donde="Carpeta salida",
                 ayuda="El PDF está abierto en otro programa: ciérrelo y vuelva a procesar.",
-                n_cotizacion=cot["n_cotizacion"], cliente=cot["razon_social"]))
-
-    # --- 4. Stock ---
-    mov = calcular_movimientos(validas, planilla.inventario)
-    for n, mensaje in mov.errores:
-        cot = next(c for c in validas if c["n_cotizacion"] == n)
+                n_cotizacion=cot["n_cotizacion"], cliente=cot["razon_social"],
+                version=cot["version"]))
+    try:
+        registrar_emisiones(ruta, emisiones)
+    except PermissionError:
         res.avisos.append(Aviso(
-            ERROR, mensaje, donde=f"Cotizaciones {letra_columna('Cotizaciones', 'estado')}"
-                                  f"{cot['fila']}",
-            ayuda="Reponga stock en la hoja Inventario, o deje la cotización como "
-                  "'pendiente' hasta tener las unidades.",
-            n_cotizacion=n, cliente=cot["razon_social"]))
+            ERROR, "No se pudieron guardar los precios y la vigencia de las versiones nuevas: "
+                   "la planilla está abierta en Excel", donde="Planilla",
+            ayuda="Cierre el Excel y vuelva a procesar."))
+
+    # --- 4. Stock (las versiones con conflicto de aceptación no se tocan) ---
+    con_stock = [c for c in validas if clave(c) not in bloqueadas]
+    mov = calcular_movimientos(con_stock, planilla.inventario, hoy)
+    for k, mensaje in mov.errores:
+        cot = next(c for c in con_stock if clave(c) == k)
+        res.avisos.append(_aviso_cotizacion(
+            ERROR, mensaje, cot, "estado",
+            "Reponga stock en la hoja Inventario, o deje la cotización como "
+            "'pendiente' hasta tener las unidades."))
     if mov.hay_cambios():
         try:
             aplicar_movimientos(ruta, mov)
-            res.descontadas, res.devueltas = mov.descontadas, mov.devueltas
+            res.descontadas = [codigo_cotizacion(*k) for k in mov.descontadas]
+            res.devueltas = [codigo_cotizacion(*k) for k in mov.devueltas]
         except PermissionError:
             res.avisos.append(Aviso(
                 ERROR, "No se pudo mover el stock: la planilla está abierta en Excel",
                 donde="Planilla", ayuda="Cierre el Excel y vuelva a procesar. "
                                         "No se modificó nada del stock."))
 
+    # --- 5. Registro ---
+    res.registro = calcular(planilla, hoy)
+    try:
+        escribir_registro(ruta, res.registro)
+    except PermissionError:
+        res.avisos.append(Aviso(
+            ADVERTENCIA, "No se actualizó la hoja Registro: la planilla está abierta en Excel",
+            donde="Registro", ayuda="Cierre el Excel y vuelva a procesar."))
+
     # Ordenar: primero errores, después por número de cotización
-    res.avisos.sort(key=lambda a: (a.nivel != ERROR, a.n_cotizacion or 0))
+    res.avisos.sort(key=lambda a: (a.nivel != ERROR, a.n_cotizacion or 0, a.version or 0))
     return res

@@ -1,19 +1,25 @@
 """
 app.py
 ------
-Programa de cotizaciones con dos pestañas:
+Programa de cotizaciones con tres pestañas:
 
   1. "Nueva cotización": formulario para el vendedor.
        - El RUT se valida MIENTRAS se escribe (verde = válido, rojo = inválido).
        - Si el cliente ya cotizó antes, sus datos se completan solos.
        - Los productos se eligen del Inventario (se ve el stock); solo se
          escribe la cantidad.
-       - Al guardar: genera el PDF y registra la cotización en el Excel como
-         "pendiente", con número correlativo.
+       - Al guardar: genera el PDF (COT-015-v1) y registra la cotización en
+         el Excel como "pendiente", con número correlativo y su vigencia.
+       - "Corregir cotización (nueva versión)": carga una cotización enviada
+         y guarda la versión siguiente (COT-015-v2) sin tocar la anterior.
 
   2. "Procesar planilla": lo que hace generar.py, pero con una tabla ordenada
      de errores y advertencias que dice DÓNDE está cada problema (hoja y
      celda) y CÓMO corregirlo.
+
+  3. "Registro y aceptaciones": todas las versiones con su estado al día de
+     hoy (Vigente, Vencida, Reemplazada...) y el botón "Registrar aceptación",
+     que valida la versión que aceptó el cliente antes de marcarla.
 
 Uso:  python app.py   (o doble clic en Abrir_cotizaciones.bat)
 
@@ -25,17 +31,23 @@ import os
 import tkinter as tk
 import traceback
 from datetime import date, datetime
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from generador.calculos import calcular_totales, formato_cantidad, formato_pesos, total_linea
 from generador.config import CARPETA_SALIDA, preparar_planilla
-from generador.escritura import guardar_cotizacion, siguiente_numero
+from generador.escritura import asegurar_estructura, siguiente_numero
 from generador.inventario import completar_items
 from generador.lectura import leer_planilla
-from generador.pdf import generar_pdf, nombre_archivo
+from generador.operaciones import (actualizar_registro, crear_nueva_version, emitir_cotizacion,
+                                   registrar_aceptacion)
+from generador.pdf import nombre_archivo
+from generador.plantilla import CAMPO_ACEPTAR_REEMPLAZADA, COLORES_ESTADO
 from generador.proceso import ERROR, procesar_planilla
-from generador.validaciones import (formatear_rut, rut_es_valido, validar_cotizacion,
-                                    validar_empresa)
+from generador.registro import calcular as calcular_registro
+from generador.validaciones import formatear_rut, rut_es_valido, validar_empresa
+from generador.versiones import (A_REVISION, ACEPTADA_OK, ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO,
+                                 clave, codigo_cotizacion, fecha_texto, interpretar_numero,
+                                 interpretar_version, leer_si_no, nombre_corto, numero_texto)
 
 VERDE = "#1E7B34"
 ROJO = "#B3261E"
@@ -59,10 +71,14 @@ def _abrir(ruta):
 class PestanaCotizacion(ttk.Frame):
     """Formulario de cotización. Hereda de ttk.Frame: 'self' ES la pestaña."""
 
-    def __init__(self, master, planilla):
+    def __init__(self, master, planilla, al_guardar=None):
         super().__init__(master)
         self.items = []            # productos agregados: [{codigo, cantidad}]
         self.n_cotizacion = None
+        # None = cotización nueva. Si se está corrigiendo una existente:
+        # {"n": 15, "base": 1, "nueva": 2}
+        self.corrigiendo = None
+        self.al_guardar = al_guardar   # para que la ventana actualice el Registro
         self._cargar_datos(planilla)
         self._construir()
         self._nueva_cotizacion()
@@ -100,7 +116,7 @@ class PestanaCotizacion(ttk.Frame):
         self.lbl_empresa.config(text=self.empresa.get("razon_social", ""))
         self.lbl_validez.config(text=self._texto_validez())
         self.items = [i for i in self.items if i["codigo"] in self.inventario]
-        if not self.items:
+        if not self.items and not self.corrigiendo:
             self.n_cotizacion = siguiente_numero(self.planilla.ruta)
             self._actualizar_numero()
         self._refrescar_tabla()
@@ -137,6 +153,7 @@ class PestanaCotizacion(ttk.Frame):
         fila_rut.grid(row=0, column=1, columnspan=3, sticky="ew", padx=(6, 0))
         self.var_rut = tk.StringVar()
         self.entrada_rut = ttk.Entry(fila_rut, textvariable=self.var_rut, width=18)
+        self.entradas_cliente = [self.entrada_rut]   # se bloquean al corregir una versión
         self.entrada_rut.pack(side="left")
         self.entrada_rut.bind("<KeyRelease>", self._al_escribir_rut)
         self.entrada_rut.bind("<FocusOut>", self._al_salir_rut)
@@ -150,11 +167,13 @@ class PestanaCotizacion(ttk.Frame):
 
         def campo(texto, var, fila, col, columnspan=1):
             ttk.Label(marco, text=texto).grid(row=fila, column=col, sticky="w", pady=(8, 0))
-            ttk.Entry(marco, textvariable=var).grid(
-                row=fila, column=col + 1, columnspan=columnspan, sticky="ew",
-                padx=(6, 12), pady=(8, 0))
+            entrada = ttk.Entry(marco, textvariable=var)
+            entrada.grid(row=fila, column=col + 1, columnspan=columnspan, sticky="ew",
+                         padx=(6, 12), pady=(8, 0))
+            return entrada
 
-        campo("Razón social *", self.var_razon, 1, 0, columnspan=3)
+        # Una versión nueva es para el MISMO cliente: RUT y razón social se bloquean.
+        self.entradas_cliente.append(campo("Razón social *", self.var_razon, 1, 0, columnspan=3))
         campo("Contacto", self.var_contacto, 2, 0)
         campo("Email", self.var_email, 2, 2)
         campo("Observaciones", self.var_obs, 3, 0, columnspan=3)
@@ -231,16 +250,30 @@ class PestanaCotizacion(ttk.Frame):
         return marco
 
     def _texto_validez(self):
-        return (f"* obligatorio   ·   Validez: {self.empresa.get('validez_dias', '')} días "
-                "(hoja Empresa)")
+        return f"días   (hoja Empresa: {self.empresa.get('validez_dias', '')})   ·   * obligatorio"
+
+    def _vigencia_empresa(self):
+        try:
+            return str(int(float(self.empresa.get("validez_dias", ""))))
+        except ValueError:
+            return ""
 
     def _construir_pie(self):
         marco = ttk.Frame(self)
+        # Vigencia de ESTA cotización (por defecto, la de la hoja Empresa)
+        ttk.Label(marco, text="Vigencia").pack(side="left")
+        self.var_vigencia = tk.StringVar(value=self._vigencia_empresa())
+        ttk.Spinbox(marco, from_=1, to=365, width=5,
+                    textvariable=self.var_vigencia).pack(side="left", padx=6)
         self.lbl_validez = ttk.Label(marco, text=self._texto_validez(), foreground=GRIS)
         self.lbl_validez.pack(side="left")
-        ttk.Button(marco, text="Guardar y generar PDF", style="Principal.TButton",
-                   command=self._guardar).pack(side="right")
+
+        self.btn_guardar = ttk.Button(marco, text="Guardar y generar PDF",
+                                      style="Principal.TButton", command=self._guardar)
+        self.btn_guardar.pack(side="right")
         ttk.Button(marco, text="Limpiar", command=self._limpiar).pack(side="right", padx=8)
+        ttk.Button(marco, text="Corregir cotización (nueva versión)…",
+                   command=self._preguntar_que_corregir).pack(side="right")
         return marco
 
     # ------------------------------------------------------------------
@@ -389,10 +422,20 @@ class PestanaCotizacion(ttk.Frame):
     # ------------------------------------------------------------------
     # Guardar
     # ------------------------------------------------------------------
+    def _vigencia(self):
+        """Días de vigencia escritos en pantalla, o None si no es un entero > 0."""
+        try:
+            dias = int(self.var_vigencia.get().strip())
+        except ValueError:
+            return None
+        return dias if dias > 0 else None
+
     def _armar_cotizacion(self):
         """Junta lo que hay en pantalla en el mismo formato que lee lectura.py."""
         return {
             "n_cotizacion": self.n_cotizacion,
+            "version": 1,
+            "validez_dias": self._vigencia(),
             "fecha": date.today(),
             "rut_cliente": formatear_rut(self.var_rut.get()) or self.var_rut.get().strip(),
             "razon_social": self.var_razon.get().strip(),
@@ -413,41 +456,104 @@ class PestanaCotizacion(ttk.Frame):
                 + "\n\nVea el detalle en la pestaña «Procesar planilla».")
             return
 
-        cot = self._armar_cotizacion()
-        errores, advertencias = validar_cotizacion(cot, self.inventario)
-        if errores:
+        if self._vigencia() is None:
+            messagebox.showwarning("Revise la vigencia",
+                                   "La vigencia debe ser un número entero de días mayor que 0.")
+            return
+
+        # Ambas operaciones validan, congelan precios y vigencia, generan el
+        # PDF (sin sobrescribir nunca uno existente), guardan en Excel y
+        # actualizan la hoja Registro. Si algo falla, no dejan nada a medias.
+        if self.corrigiendo:
+            res = crear_nueva_version(
+                self.planilla.ruta, self.corrigiendo["n"], CARPETA_SALIDA,
+                items=[dict(i) for i in self.items], validez_dias=self._vigencia(),
+                observaciones=self.var_obs.get().strip(),
+                contacto=self.var_contacto.get().strip(), email=self.var_email.get().strip())
+        else:
+            res = emitir_cotizacion(self.planilla.ruta, self._armar_cotizacion(), CARPETA_SALIDA)
+        if not res.ok:
             messagebox.showwarning("Revise la cotización",
-                                   "Antes de guardar, corrija lo siguiente:\n\n• "
-                                   + "\n• ".join(errores))
+                                   "No se guardó. Corrija lo siguiente:\n\n• "
+                                   + "\n• ".join(res.errores))
             return
 
-        # Primero el PDF y después el Excel: si el Excel falla (por estar
-        # abierto), basta con cerrarlo y volver a guardar; el PDF se reemplaza.
-        CARPETA_SALIDA.mkdir(exist_ok=True)
-        ruta_pdf = CARPETA_SALIDA / nombre_archivo(cot)
-        try:
-            generar_pdf(self.empresa, cot, self._items_completos(), ruta_pdf,
-                        self.planilla.ruta_logo())
-        except PermissionError:
-            messagebox.showerror("No se pudo crear el PDF",
-                                 f"El archivo {ruta_pdf.name} está abierto.\n"
-                                 "Ciérrelo y vuelva a presionar Guardar.")
-            return
-        try:
-            guardar_cotizacion(self.planilla.ruta, cot)
-        except PermissionError:
-            messagebox.showerror("No se pudo guardar en Excel",
-                                 "La planilla está abierta en Excel.\n"
-                                 "Ciérrela y vuelva a presionar Guardar.")
-            return
-
+        cot = res.cotizacion
         self.clientes[cot["rut_cliente"]] = cot
-        aviso = ("\n\nAdvertencias:\n• " + "\n• ".join(advertencias)) if advertencias else ""
+        reemplaza = (f"\nLa v{self.corrigiendo['base']} queda como «Reemplazada por "
+                     f"v{cot['version']}» en el Registro; su PDF no se modifica."
+                     if self.corrigiendo else "")
+        aviso = (("\n\nAdvertencias:\n• " + "\n• ".join(res.advertencias))
+                 if res.advertencias else "")
+        if self.al_guardar:
+            self.al_guardar()
         if messagebox.askyesno("Cotización guardada",
-                               f"Cotización N° {cot['n_cotizacion']} guardada como pendiente.\n\n"
-                               f"PDF: {ruta_pdf.name}{aviso}\n\n¿Desea abrir el PDF?"):
-            _abrir(ruta_pdf)
+                               f"Cotización {res.codigo} guardada como pendiente.\n"
+                               f"Válida hasta el {cot['vence']:%d/%m/%Y}.{reemplaza}\n\n"
+                               f"PDF: {res.ruta_pdf.name}{aviso}\n\n¿Desea abrir el PDF?"):
+            _abrir(res.ruta_pdf)
         self._nueva_cotizacion()
+
+    # ------------------------------------------------------------------
+    # Corregir una cotización ya enviada (versión nueva)
+    # ------------------------------------------------------------------
+    def _preguntar_que_corregir(self):
+        texto = simpledialog.askstring(
+            "Corregir cotización",
+            "¿Qué cotización quiere corregir?\n(por ejemplo COT-015 o 15)", parent=self)
+        if texto is None:
+            return
+        n = interpretar_numero(texto)
+        if n is None:
+            messagebox.showwarning("Corregir cotización", f"No se entiende el número «{texto}».")
+            return
+        self.cargar_para_corregir(n)
+
+    def cargar_para_corregir(self, n):
+        """
+        Carga en el formulario la ÚLTIMA versión de la cotización 'n' para
+        crear la siguiente. El cliente queda bloqueado (es el mismo); se pueden
+        cambiar productos, cantidades, vigencia y observaciones. Los precios
+        son los ACTUALES del Inventario.
+        """
+        if self.items and not messagebox.askyesno(
+                "Corregir cotización", "Hay una cotización sin guardar en el formulario. "
+                                       "¿Descartarla?"):
+            return
+        versiones = sorted((c for c in self.planilla.cotizaciones if c["n_cotizacion"] == n),
+                           key=lambda c: c["version"])
+        if not versiones:
+            messagebox.showwarning("Corregir cotización", f"No existe la cotización "
+                                                          f"{numero_texto(n)}.")
+            return
+        aceptada = next((c for c in versiones if c["estado"] == "aceptada"), None)
+        if aceptada:
+            messagebox.showwarning(
+                "Corregir cotización",
+                f"{numero_texto(n)} v{aceptada['version']} ya fue aceptada por el cliente: no "
+                "se puede crear otra versión. Si hay que cambiar algo, haga una cotización nueva.")
+            return
+
+        base = versiones[-1]
+        self._nueva_cotizacion()
+        self.corrigiendo = {"n": n, "base": base["version"], "nueva": base["version"] + 1}
+        self.n_cotizacion = n
+        self.var_rut.set(base["rut_cliente"])
+        self.var_razon.set(base["razon_social"])
+        self.var_contacto.set(base["contacto"])
+        self.var_email.set(base["email"])
+        self.var_obs.set(base["observaciones"])
+        self.var_vigencia.set(str(base.get("validez_dias") or self._vigencia_empresa()))
+        self.items = [{"codigo": i["codigo"], "cantidad": i["cantidad"]}
+                      for i in base["items"] if i["codigo"] in self.inventario]
+        for entrada in self.entradas_cliente:
+            entrada.state(["readonly"])
+        self.lbl_estado_rut.config(text="Corrección: el cliente no cambia", fg=GRIS)
+        self._actualizar_numero()
+        self._refrescar_tabla()
+        self._mensaje(f"Corrigiendo {numero_texto(n)} v{base['version']}: cambie productos o "
+                      "cantidades. Los precios son los actuales del Inventario.", AZUL)
+        self.combo.focus_set()
 
     def _limpiar(self):
         if self.items and not messagebox.askyesno(
@@ -456,11 +562,24 @@ class PestanaCotizacion(ttk.Frame):
         self._nueva_cotizacion()
 
     def _actualizar_numero(self):
-        self.lbl_numero.config(
-            text=f"Cotización N° {self.n_cotizacion}   ·   {date.today():%d-%m-%Y}")
+        if self.corrigiendo:
+            c = self.corrigiendo
+            self.lbl_numero.config(
+                text=f"Nueva versión {codigo_cotizacion(c['n'], c['nueva'])} (corrige la "
+                     f"v{c['base']})   ·   {date.today():%d/%m/%Y}", foreground=NARANJO)
+            self.btn_guardar.config(text=f"Guardar v{c['nueva']} y generar PDF")
+        else:
+            self.lbl_numero.config(
+                text=f"Cotización {codigo_cotizacion(self.n_cotizacion, 1)}   ·   "
+                     f"{date.today():%d/%m/%Y}", foreground="")
+            self.btn_guardar.config(text="Guardar y generar PDF")
 
     def _nueva_cotizacion(self):
         """Deja el formulario en blanco con el siguiente número correlativo."""
+        self.corrigiendo = None
+        for entrada in self.entradas_cliente:
+            entrada.state(["!readonly"])
+        self.var_vigencia.set(self._vigencia_empresa())
         self.n_cotizacion = siguiente_numero(self.planilla.ruta)
         self._actualizar_numero()
         for var in (self.var_rut, self.var_razon, self.var_contacto, self.var_email,
@@ -533,7 +652,7 @@ class PestanaProcesar(ttk.Frame):
         marco.columnconfigure(0, weight=1)
         marco.rowconfigure(0, weight=1)
         columnas = {
-            "tipo": ("Tipo", 95, "w"), "n": ("N°", 55, "center"),
+            "tipo": ("Tipo", 95, "w"), "n": ("Cotización", 100, "center"),
             "cliente": ("Cliente", 190, "w"), "donde": ("Dónde", 120, "w"),
             "problema": ("Problema", 420, "w"),
         }
@@ -566,7 +685,7 @@ class PestanaProcesar(ttk.Frame):
         marco2.rowconfigure(0, weight=1)
         self.tabla_hechos = ttk.Treeview(marco2, columns=("que", "n", "detalle"),
                                          show="headings", height=5)
-        for clave, titulo, ancho in (("que", "Acción", 150), ("n", "N°", 55),
+        for clave, titulo, ancho in (("que", "Acción", 150), ("n", "Cotización", 100),
                                      ("detalle", "Detalle", 600)):
             self.tabla_hechos.heading(clave, text=titulo, anchor="w")
             self.tabla_hechos.column(clave, width=ancho, anchor="w", stretch=(clave == "detalle"))
@@ -625,7 +744,7 @@ class PestanaProcesar(ttk.Frame):
             tipo = "✗ Error" if a.nivel == ERROR else "⚠ Advertencia"
             cliente = a.cliente or ("Datos de la empresa" if a.donde.startswith("Empresa") else "")
             fila = self.tabla_avisos.insert("", "end", tags=(a.nivel,), values=(
-                tipo, a.n_cotizacion or "", cliente, a.donde, a.mensaje))
+                tipo, a.codigo, cliente, a.donde, a.mensaje))
             self.avisos_por_fila[fila] = a
         if not res.avisos:
             self.tabla_avisos.insert("", "end", values=("✓", "", "", "", "Sin problemas"))
@@ -672,17 +791,227 @@ class PestanaProcesar(ttk.Frame):
 
 
 # ======================================================================
+# Pestaña 3: Registro de cotizaciones y aceptaciones
+# ======================================================================
+def _etiqueta_estado(estado):
+    """
+    'Reemplazada por v2' -> 'Reemplazada'. Es el nombre de la etiqueta de
+    color en la tabla (los mismos colores de la hoja Registro del Excel).
+    """
+    return next((nombre for nombre in COLORES_ESTADO if estado.startswith(nombre)), "")
+
+
+class PestanaRegistro(ttk.Frame):
+    """
+    Historial de todas las versiones con su estado al día de hoy, y el
+    formulario para registrar qué versión aceptó el cliente.
+    """
+
+    COLUMNAS = {
+        "numero": ("Número", 75, "w"), "version": ("Versión", 55, "center"),
+        "cliente": ("Cliente", 175, "w"), "emision": ("Emisión", 85, "center"),
+        "dias": ("Días", 45, "center"), "vence": ("Vence", 85, "center"),
+        "total": ("Total", 85, "e"), "estado": ("Estado", 165, "w"),
+        "observaciones": ("Observaciones", 330, "w"),
+    }
+
+    def __init__(self, master, ruta_planilla, al_corregir=None, al_cambiar=None):
+        super().__init__(master)
+        self.ruta = ruta_planilla
+        self.al_corregir = al_corregir     # abre la versión en el formulario
+        self.al_cambiar = al_cambiar       # avisa a la ventana que cambió el Excel
+        self.cotizaciones = {}             # (n, version) -> cotización leída
+        self._construir()
+
+    # ------------------------------------------------------------------
+    # Construcción
+    # ------------------------------------------------------------------
+    def _construir(self):
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+
+        arriba = ttk.Frame(self)
+        arriba.grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 4))
+        ttk.Label(arriba, text="Registro de cotizaciones", style="Titulo.TLabel").pack(side="left")
+        self.lbl_fecha = ttk.Label(arriba, foreground=GRIS)
+        self.lbl_fecha.pack(side="left", padx=12)
+        ttk.Button(arriba, text="Actualizar", command=self.actualizar).pack(side="right")
+        ttk.Button(arriba, text="Corregir (nueva versión)",
+                   command=self._corregir).pack(side="right", padx=8)
+        ttk.Button(arriba, text="Abrir PDF", command=self._abrir_pdf).pack(side="right")
+
+        marco = ttk.Frame(self)
+        marco.grid(row=1, column=0, sticky="nsew", padx=14, pady=6)
+        marco.columnconfigure(0, weight=1)
+        marco.rowconfigure(0, weight=1)
+        self.tabla = ttk.Treeview(marco, columns=list(self.COLUMNAS), show="headings")
+        for clave, (titulo, ancho, alineacion) in self.COLUMNAS.items():
+            self.tabla.heading(clave, text=titulo, anchor=alineacion)
+            self.tabla.column(clave, width=ancho, anchor=alineacion,
+                              stretch=(clave == "observaciones"))
+        for nombre, color in COLORES_ESTADO.items():
+            self.tabla.tag_configure(nombre, background="#" + color)
+        self.tabla.grid(row=0, column=0, sticky="nsew")
+        self.tabla.bind("<<TreeviewSelect>>", self._al_seleccionar)
+        self.tabla.bind("<Double-1>", lambda e: self._abrir_pdf())
+        barra = ttk.Scrollbar(marco, orient="vertical", command=self.tabla.yview)
+        barra.grid(row=0, column=1, sticky="ns")
+        self.tabla.configure(yscrollcommand=barra.set)
+        ttk.Label(marco, text="Doble clic en una fila para abrir su PDF. Los PDF nunca se "
+                              "modifican: si una versión fue reemplazada, se ve solo aquí.",
+                  foreground=GRIS).grid(row=1, column=0, sticky="w", pady=(4, 0))
+
+        self._construir_aceptacion().grid(row=2, column=0, sticky="ew", padx=14, pady=(4, 12))
+
+    def _construir_aceptacion(self):
+        marco = ttk.LabelFrame(self, text=" Registrar aceptación del cliente ", padding=10)
+        marco.columnconfigure(5, weight=1)
+
+        ttk.Label(marco, text="Cotización").grid(row=0, column=0, sticky="w")
+        self.var_numero = tk.StringVar()
+        entrada = ttk.Entry(marco, textvariable=self.var_numero, width=12)
+        entrada.grid(row=0, column=1, padx=6)
+        entrada.bind("<KeyRelease>", lambda e: self._actualizar_versiones())
+
+        ttk.Label(marco, text="Versión que aceptó").grid(row=0, column=2, padx=(10, 0))
+        self.var_version = tk.StringVar()
+        self.combo_version = ttk.Combobox(marco, textvariable=self.var_version, width=6)
+        self.combo_version.grid(row=0, column=3, padx=6)
+
+        ttk.Button(marco, text="Registrar aceptación", style="Principal.TButton",
+                   command=self._registrar).grid(row=0, column=4, padx=(10, 0))
+
+        self.lbl_regla = ttk.Label(marco, foreground=GRIS)
+        self.lbl_regla.grid(row=1, column=0, columnspan=6, sticky="w", pady=(8, 0))
+        self.lbl_resultado = tk.Label(marco, text="", anchor="w", justify="left",
+                                      wraplength=900)
+        self.lbl_resultado.grid(row=2, column=0, columnspan=6, sticky="ew", pady=(4, 0))
+        return marco
+
+    # ------------------------------------------------------------------
+    # Datos
+    # ------------------------------------------------------------------
+    def actualizar(self):
+        """Vuelve a leer la planilla, recalcula los estados y guarda la hoja Registro."""
+        try:
+            planilla = leer_planilla(self.ruta)
+        except Exception as e:
+            self.lbl_resultado.config(text=f"No se pudo leer la planilla: {e}", fg=ROJO)
+            return
+        self.cotizaciones = {clave(c): c for c in planilla.cotizaciones}
+        try:
+            filas = actualizar_registro(self.ruta, planilla=planilla)
+            nota = ""
+        except PermissionError:
+            filas = calcular_registro(planilla)    # se muestra igual, sin guardar
+            nota = "   (la hoja Registro del Excel no se actualizó: el archivo está abierto)"
+        self.lbl_fecha.config(text=f"Estados al {date.today():%d/%m/%Y}{nota}")
+
+        permitir = leer_si_no(planilla.empresa.get(CAMPO_ACEPTAR_REEMPLAZADA),
+                              ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO)
+        self.lbl_regla.config(text=(
+            "Regla de la ferretería (hoja Empresa, aceptar_reemplazada_vigente = "
+            f"{'sí' if permitir else 'no'}): una versión reemplazada que sigue vigente "
+            + ("SE PUEDE aceptar." if permitir else "queda «Pendiente revisión Ventas».")
+            + " Las vencidas siempre van a revisión."))
+
+        seleccion = self._clave_seleccionada()
+        self.tabla.delete(*self.tabla.get_children())
+        for f in filas:
+            iid = f"{f.n_cotizacion}|{f.version}"
+            self.tabla.insert("", "end", iid=iid, tags=(_etiqueta_estado(f.estado),), values=(
+                f.numero, f.version_texto, f.cliente, fecha_texto(f.fecha_emision),
+                f.validez_dias or "", fecha_texto(f.vence),
+                formato_pesos(f.total) if f.total is not None else "",
+                f.estado, f.observaciones))
+        if seleccion and self.tabla.exists(f"{seleccion[0]}|{seleccion[1]}"):
+            self.tabla.selection_set(f"{seleccion[0]}|{seleccion[1]}")
+        self._actualizar_versiones()
+
+    def _clave_seleccionada(self):
+        """(n, version) de la fila seleccionada, o None."""
+        seleccion = self.tabla.selection()
+        if not seleccion:
+            return None
+        n, v = seleccion[0].split("|")
+        return int(n), int(v)
+
+    def _al_seleccionar(self, _evento=None):
+        k = self._clave_seleccionada()
+        if k:
+            self.var_numero.set(numero_texto(k[0]))
+            self._actualizar_versiones()
+            self.var_version.set(f"v{k[1]}")
+
+    def _actualizar_versiones(self):
+        """La lista de versiones muestra las que existen para el número escrito."""
+        n = interpretar_numero(self.var_numero.get())
+        versiones = sorted(v for (num, v) in self.cotizaciones if num == n)
+        self.combo_version["values"] = [f"v{v}" for v in versiones]
+
+    # ------------------------------------------------------------------
+    # Acciones
+    # ------------------------------------------------------------------
+    def _registrar(self):
+        n = interpretar_numero(self.var_numero.get())
+        version = interpretar_version(self.var_version.get())
+        if n is None or not version:
+            self.lbl_resultado.config(
+                text="Escriba la cotización (por ejemplo COT-015) y elija la versión.", fg=ROJO)
+            return
+        if not messagebox.askyesno(
+                "Registrar aceptación",
+                f"¿Registrar que el cliente aceptó {nombre_corto(n, version)}?\n\n"
+                "Si queda Aceptada, se descontará el stock del Inventario."):
+            return
+
+        res = registrar_aceptacion(self.ruta, n, version)
+        tipo = res.decision.tipo
+        color = VERDE if tipo == ACEPTADA_OK else NARANJO if tipo == A_REVISION else ROJO
+        self.lbl_resultado.config(text=res.mensaje, fg=color)
+        if tipo == ACEPTADA_OK:
+            messagebox.showinfo("Aceptación registrada", res.mensaje)
+        elif tipo == A_REVISION:
+            messagebox.showwarning("Pendiente revisión Ventas", res.mensaje)
+        else:
+            messagebox.showerror("No se registró", res.mensaje)
+        self.actualizar()
+        if self.al_cambiar and res.decision.cambios:
+            self.al_cambiar()
+
+    def _corregir(self):
+        k = self._clave_seleccionada()
+        if not k:
+            messagebox.showinfo("Corregir", "Seleccione en la tabla la cotización a corregir.")
+            return
+        if self.al_corregir:
+            self.al_corregir(k[0])
+
+    def _abrir_pdf(self):
+        k = self._clave_seleccionada()
+        cot = self.cotizaciones.get(k) if k else None
+        if cot is None:
+            return
+        ruta = CARPETA_SALIDA / nombre_archivo(cot)
+        if ruta.exists():
+            _abrir(ruta)
+        else:
+            messagebox.showinfo("Abrir PDF", f"No se encontró {ruta.name} en la carpeta "
+                                             "salida. Use «Procesar planilla» para generarlo.")
+
+
+# ======================================================================
 # Ventana principal
 # ======================================================================
 class App(tk.Tk):
-    """Ventana con las dos pestañas."""
+    """Ventana con las tres pestañas."""
 
     def __init__(self, planilla):
         super().__init__()
         self.ruta = planilla.ruta
         self.title(f"Cotizaciones · {planilla.empresa.get('razon_social', '')}")
-        self.minsize(980, 720)
-        self.geometry("1040x760")
+        self.minsize(1040, 720)
+        self.geometry("1200x780")
 
         estilo = ttk.Style(self)
         estilo.configure("Titulo.TLabel", font=("Segoe UI", 14, "bold"), foreground=AZUL)
@@ -692,10 +1021,14 @@ class App(tk.Tk):
 
         self.pestanas = ttk.Notebook(self)
         self.pestanas.pack(fill="both", expand=True, padx=6, pady=6)
-        self.cotizacion = PestanaCotizacion(self.pestanas, planilla)
+        self.cotizacion = PestanaCotizacion(self.pestanas, planilla,
+                                            al_guardar=self._recargar_formulario)
         self.procesar = PestanaProcesar(self.pestanas, self.ruta, al_terminar=self._al_procesar)
+        self.registro = PestanaRegistro(self.pestanas, self.ruta, al_corregir=self._corregir,
+                                        al_cambiar=self._recargar_formulario)
         self.pestanas.add(self.cotizacion, text="  Nueva cotización  ")
         self.pestanas.add(self.procesar, text="  Procesar planilla  ")
+        self.pestanas.add(self.registro, text="  Registro y aceptaciones  ")
 
         # Si alguien modificó el Excel (precios, stock), recargar al volver al formulario.
         self._ultima_modificacion = self._fecha_archivo()
@@ -728,9 +1061,20 @@ class App(tk.Tk):
         self.title(f"Cotizaciones · {planilla.empresa.get('razon_social', '')}")
 
     def _al_cambiar_pestana(self, _evento=None):
-        if (self.pestanas.select() == str(self.cotizacion)
+        if self.pestanas.select() == str(self.registro):
+            self.registro.actualizar()      # los estados dependen de la fecha de hoy
+        elif (self.pestanas.select() == str(self.cotizacion)
                 and self._fecha_archivo() != self._ultima_modificacion):
             self._recargar_formulario()
+
+    def _corregir(self, n):
+        """Desde el Registro: abre la cotización n en el formulario como versión nueva."""
+        self._recargar_formulario()
+        if self.pestanas.tab(self.cotizacion, "state") == "disabled":
+            messagebox.showwarning("Corregir", "Primero corrija la hoja Empresa.")
+            return
+        self.pestanas.select(self.cotizacion)
+        self.cotizacion.cargar_para_corregir(n)
 
     def _al_procesar(self, _resultado):
         """Procesar pudo mover stock o corregirse la hoja Empresa: recargar el formulario."""
@@ -746,7 +1090,17 @@ def main():
         pass
 
     try:
-        planilla = leer_planilla(preparar_planilla())
+        ruta = preparar_planilla()
+        respaldo = asegurar_estructura(ruta)   # planillas antiguas: versiones y Registro
+        planilla = leer_planilla(ruta)
+    except PermissionError:
+        raiz = tk.Tk()
+        raiz.withdraw()
+        messagebox.showerror("Cierre el Excel",
+                             "La planilla necesita columnas nuevas (versiones y Registro) "
+                             "y está abierta en Excel.\n\nCiérrela y vuelva a abrir el programa.")
+        raiz.destroy()
+        return
     except Exception:
         # Sin consola (doble clic), un error solo se vería así.
         raiz = tk.Tk()
@@ -756,7 +1110,13 @@ def main():
         raiz.destroy()
         return
 
-    App(planilla).mainloop()
+    app = App(planilla)
+    if respaldo:
+        app.after(300, lambda: messagebox.showinfo(
+            "Planilla actualizada",
+            "La planilla se actualizó para usar versiones de cotización y la hoja Registro."
+            f"\n\nAntes se guardó una copia del original en:\n{respaldo}"))
+    app.mainloop()
 
 
 if __name__ == "__main__":

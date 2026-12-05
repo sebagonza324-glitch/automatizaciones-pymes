@@ -9,6 +9,10 @@ Así no hay que calcular coordenadas a mano.
 
 Los datos de la empresa (nombre, RUT, logo, validez, condiciones de pago)
 salen de la hoja Empresa: nada está escrito a mano en este archivo.
+
+Cada versión tiene su propio PDF (COT-015-v1, COT-015-v2...). Un PDF ya
+generado nunca se modifica: si una versión es reemplazada, eso se ve en la
+hoja Registro, no en el PDF que ya tiene el cliente.
 """
 
 import re
@@ -24,6 +28,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .calculos import calcular_totales, formato_cantidad, formato_pesos, total_linea
+from .versiones import codigo_cotizacion, fecha_texto
 
 # --- Estilo visual (cambiar aquí para adaptar a cada cliente) ---
 COLOR_PRINCIPAL = colors.HexColor("#1F4E78")
@@ -46,19 +51,30 @@ ESTILO_SUBTITULO = ParagraphStyle("subtitulo", parent=ESTILO_NORMAL, fontName="H
                                   textColor=COLOR_PRINCIPAL)
 
 
+def codigo(cotizacion):
+    """Número con versión: 'COT-015-v2'. Sin versión = v1."""
+    return codigo_cotizacion(cotizacion["n_cotizacion"], cotizacion.get("version") or 1)
+
+
+def fecha_vencimiento(cotizacion, validez_dias_empresa):
+    """
+    'Válida hasta' de una versión. Si ya fue emitida, es la fecha GUARDADA
+    (columna vence): no cambia aunque después cambie validez_dias en Empresa.
+    """
+    if cotizacion.get("vence"):
+        return cotizacion["vence"]
+    dias = cotizacion.get("validez_dias") or int(float(validez_dias_empresa))
+    return cotizacion["fecha"] + timedelta(days=int(dias))
+
+
 def nombre_archivo(cotizacion):
-    """'Gasfitería Rápida SpA' -> 'cotizacion_1004_Gasfiteria_Rapida_SpA.pdf'"""
+    """'Gasfitería Rápida SpA', N° 1004 v1 -> 'cotizacion_COT-1004-v1_Gasfiteria_Rapida_SpA.pdf'"""
     # Quitar tildes (í -> i, ñ -> n) para evitar problemas al adjuntar el archivo
     # en correos o WhatsApp, y reemplazar todo lo que no sea letra/número por "_".
     sin_tildes = unicodedata.normalize("NFKD", cotizacion["razon_social"])
     sin_tildes = sin_tildes.encode("ascii", "ignore").decode("ascii")
     nombre = re.sub(r"[^A-Za-z0-9]+", "_", sin_tildes).strip("_")
-    return f"cotizacion_{cotizacion['n_cotizacion']}_{nombre[:40]}.pdf"
-
-
-def _fecha(f):
-    """date -> '20-11-2026'."""
-    return f.strftime("%d-%m-%Y")
+    return f"cotizacion_{codigo(cotizacion)}_{nombre[:40]}.pdf"
 
 
 def _logo(ruta_logo):
@@ -85,13 +101,12 @@ def _encabezado(empresa, cotizacion, ruta_logo):
     if empresa.get("sitio_web"):
         datos.append(Paragraph(empresa["sitio_web"], ESTILO_NORMAL))
 
-    fecha = cotizacion["fecha"]
-    vence = fecha + timedelta(days=int(float(empresa["validez_dias"])))
+    vence = fecha_vencimiento(cotizacion, empresa["validez_dias"])
     derecha = [
         Paragraph("COTIZACIÓN", ESTILO_TITULO),
-        Paragraph(f"<b>N° {cotizacion['n_cotizacion']}</b>", ESTILO_DERECHA),
-        Paragraph(f"Fecha: {_fecha(fecha)}", ESTILO_DERECHA),
-        Paragraph(f"Válida hasta: {_fecha(vence)}", ESTILO_DERECHA),
+        Paragraph(f"<b>N° {codigo(cotizacion)}</b>", ESTILO_DERECHA),
+        Paragraph(f"Fecha de emisión: {fecha_texto(cotizacion['fecha'])}", ESTILO_DERECHA),
+        Paragraph(f"<b>Válida hasta: {fecha_texto(vence)}</b>", ESTILO_DERECHA),
     ]
 
     logo = _logo(ruta_logo)
@@ -194,7 +209,7 @@ def generar_pdf(empresa, cotizacion, items, ruta_salida, ruta_logo=None):
     doc = SimpleDocTemplate(
         str(ruta_salida), pagesize=letter,
         leftMargin=1.8 * cm, rightMargin=1.8 * cm, topMargin=1.5 * cm, bottomMargin=1.5 * cm,
-        title=f"Cotización N° {cotizacion['n_cotizacion']}",
+        title=f"Cotización {codigo(cotizacion)}",
         author=empresa["razon_social"],
     )
 

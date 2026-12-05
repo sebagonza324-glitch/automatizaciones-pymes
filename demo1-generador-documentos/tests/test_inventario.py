@@ -30,8 +30,8 @@ def test_completar_items_toma_datos_del_inventario():
 def test_aceptada_se_descuenta_y_se_marca():
     mov = calcular_movimientos([cot(1, "aceptada", [("MAR-16", 4)])], inventario(), HOY)
     assert mov.cambios_stock == {"MAR-16": -4}
-    assert mov.marcas == {1: HOY}
-    assert mov.descontadas == [1]
+    assert mov.marcas == {(1, 1): HOY}      # clave = (número, versión); sin versión = v1
+    assert mov.descontadas == [(1, 1)]
 
 
 def test_aceptada_ya_descontada_no_se_descuenta_dos_veces():
@@ -49,8 +49,8 @@ def test_rechazada_despues_de_descontar_devuelve_stock():
     mov = calcular_movimientos([cot(1, "rechazada", [("MAR-16", 4)], descontado=HOY)],
                                inventario(), HOY)
     assert mov.cambios_stock == {"MAR-16": 4}
-    assert mov.marcas == {1: None}       # se borra la fecha
-    assert mov.devueltas == [1]
+    assert mov.marcas == {(1, 1): None}  # se borra la fecha
+    assert mov.devueltas == [(1, 1)]
 
 
 def test_stock_insuficiente_no_descuenta_y_es_error():
@@ -70,8 +70,8 @@ def test_dos_aceptadas_compiten_por_el_stock():
     """3 sierras: la N° 1 pide 2 (alcanza), la N° 2 pide 2 (ya no alcanza)."""
     cots = [cot(2, "aceptada", [("SIE-01", 2)]), cot(1, "aceptada", [("SIE-01", 2)])]
     mov = calcular_movimientos(cots, inventario(), HOY)
-    assert mov.descontadas == [1]          # por orden de número, no de fila
-    assert [n for n, _ in mov.errores] == [2]
+    assert mov.descontadas == [(1, 1)]     # por orden de número, no de fila
+    assert [k for k, _ in mov.errores] == [(2, 1)]
 
 
 def test_devolucion_libera_stock_para_otra_aceptada():
@@ -79,7 +79,7 @@ def test_devolucion_libera_stock_para_otra_aceptada():
     cots = [cot(1, "rechazada", [("SIE-01", 3)], descontado=HOY),
             cot(2, "aceptada", [("SIE-01", 3)])]
     mov = calcular_movimientos(cots, inventario(stock_sierra=0), HOY)
-    assert mov.devueltas == [1] and mov.descontadas == [2]
+    assert mov.devueltas == [(1, 1)] and mov.descontadas == [(2, 1)]
     assert mov.cambios_stock == {"SIE-01": 0}
 
 
