@@ -153,7 +153,7 @@ En el paso 3 el programa muestra `⚠️ COT-015 v1 fue reemplazada por v2 y ven
 
 ### Planillas creadas antes de las versiones
 
-La primera vez que se abre el programa (o se procesa) con una planilla antigua, se le agregan las columnas nuevas y la hoja Registro, sin perder datos: las cotizaciones existentes pasan a ser v1. **Antes de convertirla se guarda una copia de respaldo** del archivo original en `datos/respaldos/` (por ejemplo `cotizaciones_respaldo_2026-12-05_15-30-12.xlsx`).
+La primera vez que se abre el programa (o se procesa) con una planilla antigua, se le agregan las columnas nuevas y la hoja Registro, sin perder datos: las cotizaciones existentes pasan a ser v1. **Antes de convertirla se guarda una copia de respaldo** del archivo original en `datos/respaldos/` (por ejemplo `cotizaciones_respaldo_2026-12-05_15-30-12.xlsx`). Si ya existe un respaldo con ese nombre, se agrega un número (`..._15-30-12_2.xlsx`): un respaldo nunca reemplaza a otro.
 
 ---
 
@@ -279,7 +279,7 @@ demo1-generador-documentos/
 │   ├── escenario_demo.py      ← escenario COT-015 v1 → v2 → aceptaciones
 │   └── crear_planilla_prueba.py   ← planilla de prueba de otro rubro, con errores a propósito
 ├── Abrir_prueba.bat           ← abre el programa con la planilla de prueba
-├── tests/                     ← 216 tests con pytest (solo usan carpetas temporales)
+├── tests/                     ← 218 tests con pytest (solo usan carpetas temporales)
 ├── datos_ejemplo/             ← planilla y logo ficticios (no se modifican)
 ├── datos/                     ← planilla de trabajo y respaldos (no se sube al repo)
 ├── salida/                    ← PDF generados (no se suben al repo)

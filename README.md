@@ -5,7 +5,7 @@
 **Herramientas simples para que las pequeñas empresas chilenas dejen de escribir los mismos datos dos o tres veces.**
 
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-216%20pasando-2EA44F?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-218%20pasando-2EA44F?logo=pytest&logoColor=white)
 ![Excel](https://img.shields.io/badge/Excel-openpyxl%20·%20pandas-217346?logo=microsoftexcel&logoColor=white)
 ![PDF](https://img.shields.io/badge/PDF-reportlab-B3261E)
 ![Interfaz](https://img.shields.io/badge/interfaz-tkinter-1F4E78)
@@ -205,7 +205,7 @@ automatizaciones-pymes/
     │   ├── escritura.py        ← guardar en Excel conservando el formato
     │   └── plantilla.py        ← hojas, fórmulas BUSCARV y listas desplegables
     ├── herramientas/           ← planilla de ejemplo y escenario de prueba
-    ├── tests/                  ← 216 tests con pytest
+    ├── tests/                  ← 218 tests con pytest
     └── datos_ejemplo/          ← planilla y logo ficticios
 ```
 
@@ -216,7 +216,7 @@ cd demo1-generador-documentos
 pytest
 ```
 
-Los **216 tests** cubren: el algoritmo del RUT (incluidos los RUT que terminan en K y entradas inválidas), el redondeo del IVA, la validación de la hoja Empresa, los códigos que no existen, los movimientos de stock (por ejemplo, dos cotizaciones aceptadas compitiendo por las mismas unidades, el descuento parcial cuando falta stock y la reposición), la ubicación exacta de cada error, la generación de PDF con y sin logo, y las versiones: precios congelados, estados con fechas fijas, las reglas de aceptación, el escenario completo, la conversión de planillas antiguas con respaldo, la revisión del Inventario (precio vacío, stock negativo y código repetido, cada uno con su celda), la apertura real de la ventana con un precio vacío, y la planilla abierta en Excel (no se genera ningún PDF a medias y, al cerrarla y procesar, la cotización pasa de Sin emitir a Vigente y se puede aceptar).
+Los **218 tests** cubren: el algoritmo del RUT (incluidos los RUT que terminan en K y entradas inválidas), el redondeo del IVA, la validación de la hoja Empresa, los códigos que no existen, los movimientos de stock (por ejemplo, dos cotizaciones aceptadas compitiendo por las mismas unidades, el descuento parcial cuando falta stock y la reposición), la ubicación exacta de cada error, la generación de PDF con y sin logo, y las versiones: precios congelados, estados con fechas fijas, las reglas de aceptación, el escenario completo, la conversión de planillas antiguas con respaldo, la revisión del Inventario (precio vacío, stock negativo y código repetido, cada uno con su celda), la apertura real de la ventana con un precio vacío, y la planilla abierta en Excel (no se genera ningún PDF a medias y, al cerrarla y procesar, la cotización pasa de Sin emitir a Vigente y se puede aceptar).
 
 Los tests solo usan carpetas temporales: `tests/conftest.py` revisa que no se haya escrito nada en las carpetas reales del proyecto.
 

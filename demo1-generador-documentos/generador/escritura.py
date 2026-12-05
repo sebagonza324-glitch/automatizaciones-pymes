@@ -88,12 +88,20 @@ def crear_respaldo(ruta):
     Copia la planilla tal como está en el disco a una carpeta 'respaldos'
     junto a ella, con la fecha y hora en el nombre:
         datos/respaldos/cotizaciones_respaldo_2026-12-05_15-30-12.xlsx
+    Si ya existe uno con ese nombre (dos respaldos en el mismo segundo), se
+    agrega un número: ..._15-30-12_2.xlsx, _3... Un respaldo nunca reemplaza
+    a otro.
     Retorna la ruta de la copia.
     """
     ruta = Path(ruta)
     carpeta = ruta.parent / "respaldos"
     carpeta.mkdir(exist_ok=True)
-    destino = carpeta / f"{ruta.stem}_respaldo_{datetime.now():%Y-%m-%d_%H-%M-%S}{ruta.suffix}"
+    base = f"{ruta.stem}_respaldo_{datetime.now():%Y-%m-%d_%H-%M-%S}"
+    destino = carpeta / f"{base}{ruta.suffix}"
+    numero = 2
+    while destino.exists():
+        destino = carpeta / f"{base}_{numero}{ruta.suffix}"
+        numero += 1
     shutil.copy2(ruta, destino)
     return destino
 
