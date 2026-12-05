@@ -226,7 +226,7 @@ def registrar_aceptacion(ruta, n, version, hoy=None):
     """
     El cliente aceptó la versión 'version' de la cotización 'n'.
 
-    Valida con versiones.evaluar_aceptacion() (la regla de la ferretería se
+    Valida con versiones.evaluar_aceptacion() (la regla de la empresa se
     lee de la hoja Empresa, fila 'aceptar_reemplazada_vigente') y guarda:
       - Aceptada: estado 'aceptada' y se descuenta el stock. Si no alcanza,
         se descuenta lo que hay y lo que falta queda en falta_stock.

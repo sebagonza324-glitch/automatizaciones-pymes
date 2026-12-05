@@ -13,6 +13,14 @@
 
 </div>
 
+## En pocas palabras
+
+Un programa para pequeñas empresas que **arma cotizaciones en PDF a partir de una planilla Excel**. El vendedor elige al cliente y los productos; los precios, el IVA y el total se calculan solos, y el documento sale con el logo y las condiciones de la empresa.
+
+Además lleva el control de cada cotización (vigente, vencida, corregida o aceptada) y, cuando el cliente acepta, **descuenta los productos del inventario**. Si falta stock, lo anota para cuando llegue la mercadería.
+
+No hay que cambiar de sistema ni saber programar: funciona con Excel en un computador con Windows y se abre con doble clic.
+
 ---
 
 ## La idea
@@ -65,15 +73,15 @@ Este repositorio reúne demos de **"pegamento"**: programas pequeños que conect
 - **Stock automático y seguro.** Se descuenta al aceptar, **nunca dos veces**, se devuelve si la cotización se rechaza después y **nunca queda negativo**.
 - **Versiones de cotización.** Corregir una cotización enviada crea COT-015-v2 con su propio PDF; la v1 conserva para siempre sus precios, su total y su fecha de vigencia.
 - **Registro de estados.** Una hoja "Registro" muestra cada versión como Vigente, Vencida (se calcula sola con la fecha), Reemplazada por vX, Aceptada o Pendiente revisión Ventas.
-- **Aceptaciones validadas.** Al registrar qué versión aceptó el cliente, el programa revisa que sea la más reciente y que siga vigente; si no, muestra una alerta y la deja pendiente para Ventas. Solo puede haber una versión aceptada, y cada ferretería decide si acepta versiones reemplazadas que siguen vigentes.
+- **Aceptaciones validadas.** Al registrar qué versión aceptó el cliente, el programa revisa que sea la más reciente y que siga vigente; si no, muestra una alerta y la deja pendiente para Ventas. Solo puede haber una versión aceptada, y cada empresa decide si acepta versiones reemplazadas que siguen vigentes.
 - **Falta de stock sin perder la venta.** Si se acepta una cotización y no alcanza el stock, se descuenta lo que hay y queda «Aceptada – falta stock». Cuando llega la mercadería, se registra la reposición y la cotización se completa.
 - **Inventario revisado completo.** Al procesar se avisan los precios vacíos, el stock negativo y los códigos repetidos, con su celda, aunque ningún producto se esté cotizando.
 - **Errores que se entienden.** Cada problema dice dónde está (por ejemplo `Detalle B16`) y cómo arreglarlo.
 - **Excel amigable.** Tiene listas desplegables de códigos y fórmulas **BUSCARV** que muestran el precio mientras se escribe.
 
 <div align="center">
-<img src="demo1-generador-documentos/docs/registro.png" alt="Pestaña Registro y aceptaciones con una alerta de versión vencida" width="760">
-<br><sub>Pestaña <b>Registro y aceptaciones</b>: el cliente aceptó la v1, que ya fue reemplazada y venció. El programa no la acepta sola y avisa a Ventas.</sub>
+<img src="demo1-generador-documentos/docs/registro.png" alt="Pestaña Registro y aceptaciones con cotizaciones en distintos estados" width="760">
+<br><sub>Pestaña <b>Registro y aceptaciones</b>: cada versión con su estado y su color. El cliente aceptó la COT-2002 v1, que ya fue reemplazada por la v2: el programa no la acepta sola y avisa a Ventas.</sub>
 </div>
 <br>
 

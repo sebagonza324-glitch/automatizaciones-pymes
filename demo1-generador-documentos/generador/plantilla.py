@@ -85,7 +85,7 @@ COLUMNAS_AUTOMATICAS = {
 CAMPO_ACEPTAR_REEMPLAZADA = "aceptar_reemplazada_vigente"
 FILA_CONFIG_ACEPTAR = (
     CAMPO_ACEPTAR_REEMPLAZADA, "no",
-    "Regla de la ferretería: 'sí' = se puede aceptar una versión reemplazada que todavía "
+    "Regla de la empresa: 'sí' = se puede aceptar una versión reemplazada que todavía "
     "está vigente. 'no' = queda 'Pendiente revisión Ventas'.")
 
 # Color del estado en la hoja Registro. Se busca el PRIMER nombre con que

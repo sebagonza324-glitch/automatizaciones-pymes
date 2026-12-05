@@ -114,7 +114,7 @@ def test_aceptar_la_ultima_pero_vencida_va_a_revision():
 
 @pytest.mark.parametrize("permitir, tipo", [(False, A_REVISION), (True, ACEPTADA_OK)])
 def test_reemplazada_pero_vigente_depende_de_la_regla(permitir, tipo):
-    """El 10/12 la v1 está reemplazada pero vigente: cada ferretería decide."""
+    """El 10/12 la v1 está reemplazada pero vigente: cada empresa decide."""
     d = evaluar_aceptacion(v1_v2(), 15, 1, date(2026, 12, 10), aceptar_reemplazada_vigente=permitir)
     assert d.tipo == tipo
 

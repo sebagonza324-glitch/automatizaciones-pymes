@@ -1024,7 +1024,7 @@ class PestanaRegistro(ttk.Frame):
         permitir = leer_si_no(planilla.empresa.get(CAMPO_ACEPTAR_REEMPLAZADA),
                               ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO)
         self.lbl_regla.config(text=(
-            "Regla de la ferretería (hoja Empresa, aceptar_reemplazada_vigente = "
+            "Regla de la empresa (hoja Empresa, aceptar_reemplazada_vigente = "
             f"{'sí' if permitir else 'no'}): una versión reemplazada que sigue vigente "
             + ("SE PUEDE aceptar." if permitir else "queda «Pendiente revisión Ventas».")
             + " Las vencidas siempre van a revisión."))

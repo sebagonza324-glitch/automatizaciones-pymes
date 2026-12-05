@@ -18,11 +18,11 @@ Pensado para pymes que hoy arman cada cotización a mano copiando precios y dato
 
 ![Pestaña Procesar planilla](docs/procesar.png)
 
-![Pestaña Registro y aceptaciones: el cliente aceptó una versión vencida y reemplazada](docs/registro.png)
+![Pestaña Registro y aceptaciones: cotizaciones vigentes, vencidas, reemplazadas, aceptadas y con falta de stock](docs/registro.png)
 
 ![Ejemplo de cotización generada](docs/ejemplo_cotizacion.png)
 
-> Datos 100 % ficticios: "Ferretería El Martillo SpA" no existe.
+> Datos 100 % ficticios: las capturas usan la planilla de prueba de "Distribuidora Los Andes Ltda.", que no existe (igual que "Ferretería El Martillo SpA", la del ejemplo). Se vuelven a crear con `python -m herramientas.crear_capturas`.
 
 ---
 
@@ -127,12 +127,12 @@ La hoja **Registro** (encabezado gris: la escribe solo el programa) tiene una fi
 |---|---|
 | Es la más reciente y está vigente | **Aceptada** y se descuenta el stock (si no alcanza, **Aceptada – falta stock**) |
 | Fue reemplazada o está vencida | **Pendiente revisión Ventas**, con una alerta. No se mueve el stock |
-| Fue reemplazada pero sigue vigente | Depende de la regla de cada ferretería (abajo) |
+| Fue reemplazada pero sigue vigente | Depende de la regla de cada empresa (abajo) |
 | Su cotización ya tiene otra versión aceptada | No se registra: solo puede haber una aceptada |
 
 Cuando después se acepta la versión correcta, las que estaban en revisión vuelven a mostrarse como "Reemplazada", con la observación "Revisión resuelta: cliente aceptó v2".
 
-**Regla de cada ferretería:** en la hoja Empresa, la fila `aceptar_reemplazada_vigente` decide si una versión reemplazada que todavía está vigente se puede aceptar (`sí`) o se envía a revisión de Ventas (`no`, el valor por defecto). Las versiones vencidas siempre van a revisión.
+**Regla de cada empresa:** en la hoja Empresa, la fila `aceptar_reemplazada_vigente` decide si una versión reemplazada que todavía está vigente se puede aceptar (`sí`) o se envía a revisión de Ventas (`no`, el valor por defecto). Las versiones vencidas siempre van a revisión.
 
 ### Escenario de prueba
 
@@ -277,7 +277,8 @@ demo1-generador-documentos/
 ├── herramientas/
 │   ├── crear_planilla_ejemplo.py  ← crea la planilla y el logo de ejemplo
 │   ├── escenario_demo.py      ← escenario COT-015 v1 → v2 → aceptaciones
-│   └── crear_planilla_prueba.py   ← planilla de prueba de otro rubro, con errores a propósito
+│   ├── crear_planilla_prueba.py   ← planilla de prueba de otro rubro, con errores a propósito
+│   └── crear_capturas.py      ← vuelve a crear las capturas de docs/ (con la planilla de prueba)
 ├── Abrir_prueba.bat           ← abre el programa con la planilla de prueba
 ├── tests/                     ← 218 tests con pytest (solo usan carpetas temporales)
 ├── datos_ejemplo/             ← planilla y logo ficticios (no se modifican)

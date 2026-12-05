@@ -36,7 +36,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-# Regla de cada ferretería: ¿se puede aceptar una versión que ya fue
+# Regla de cada empresa: ¿se puede aceptar una versión que ya fue
 # reemplazada por otra, pero que todavía está dentro de su plazo?
 # Se configura en la hoja Empresa (fila "aceptar_reemplazada_vigente").
 # Este valor se usa solo si esa fila no existe.
@@ -358,6 +358,6 @@ def evaluar_aceptacion(cotizaciones, n, version, hoy=None,
             cambios[clave(c)] = "pendiente"
     mensaje = f"✓ {nombre} quedó Aceptada."
     if reemplazada_por:
-        mensaje += (f" Ojo: existe la v{reemplazada_por}, pero la regla de la ferretería "
+        mensaje += (f" Ojo: existe la v{reemplazada_por}, pero la regla de la empresa "
                     "permite aceptar versiones reemplazadas que siguen vigentes.")
     return DecisionAceptacion(ACEPTADA_OK, mensaje, cambios)
