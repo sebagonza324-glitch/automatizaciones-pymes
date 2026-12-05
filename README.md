@@ -1,6 +1,6 @@
 <div align="center">
 
-# README principal
+# Cotizador para pymes: de Excel a PDF, con versiones, aceptaciones y control de stock
 
 **Herramientas simples para que las pequeñas empresas chilenas dejen de escribir los mismos datos dos o tres veces.**
 
