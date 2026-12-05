@@ -36,3 +36,7 @@ dist/
 # --- Editor / sistema ---
 .vscode/
 Thumbs.db
+
+# --- Material personal fuera del proyecto (no se sube) ---
+/Claude outputs/
+/carrusel_linkedin.pdf
