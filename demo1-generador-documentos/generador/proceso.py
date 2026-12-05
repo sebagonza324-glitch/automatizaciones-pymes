@@ -14,8 +14,10 @@ Pasos:
      los PDF saldrían incompletos).
   2. Valida cada versión de cotización contra el Inventario, y que no haya
      más de una versión aceptada por cotización.
-  3. Congela las versiones nuevas escritas a mano en Excel (precio_emitido,
-     vigencia y total) y genera el PDF de cada versión que no lo tenga.
+  3. Si la planilla está abierta en Excel, se detiene con un aviso claro.
+     Si no, GUARDA primero en el Excel la vigencia, los precios y el total
+     de las versiones nuevas, y DESPUÉS genera el PDF de cada versión que no
+     lo tenga (así nunca queda un PDF sin sus datos en la planilla).
      Los PDF que ya existen NO se sobrescriben: son lo que se le envió al
      cliente, con los precios de ese día.
   4. Mueve el stock: descuenta las aceptadas y devuelve las que dejaron de estarlo.
@@ -28,7 +30,8 @@ from pathlib import Path
 
 from .calculos import calcular_totales
 from .config import CARPETA_SALIDA
-from .escritura import aplicar_movimientos, asegurar_estructura, registrar_emisiones
+from .escritura import (aplicar_movimientos, asegurar_estructura, registrar_emisiones,
+                        se_puede_escribir)
 from .inventario import calcular_movimientos, completar_items
 from .lectura import leer_planilla
 from .pdf import fecha_vencimiento, generar_pdf, nombre_archivo
@@ -74,6 +77,7 @@ class Resultado:
     registro: list = field(default_factory=list)           # filas de la hoja Registro
     respaldo: Path = None              # copia del Excel si se convirtió (planilla antigua)
     empresa_bloqueada: bool = False   # True = la hoja Empresa impidió generar
+    planilla_bloqueada: bool = False  # True = el Excel estaba abierto: no se generó ni guardó nada
 
     @property
     def errores(self):
@@ -193,6 +197,21 @@ def _congelar(cot, inventario, validez_empresa):
             "total": cot["total"], "precios": precios}
 
 
+MENSAJE_EXCEL_ABIERTO = ("La planilla está abierta en Excel: no se generó ningún PDF ni se "
+                         "guardó nada")
+
+
+def _bloquear_por_excel_abierto(res):
+    """Detiene el proceso con un aviso claro (y un indicador para la ventana)."""
+    res.planilla_bloqueada = True
+    res.avisos.insert(0, Aviso(
+        ERROR, MENSAJE_EXCEL_ABIERTO, donde="Planilla",
+        ayuda="Cierre el archivo en Excel (guardando sus cambios, si hizo alguno) y vuelva "
+              "a procesar. Los errores y advertencias de abajo sí están revisados."))
+    res.avisos.sort(key=lambda a: (a.nivel != ERROR, a.n_cotizacion or 0, a.version or 0))
+    return res
+
+
 def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
     """
     Procesa la planilla completa y retorna un Resultado.
@@ -244,16 +263,41 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
     avisos_versiones, bloqueadas = _revisar_versiones(validas, permitir)
     res.avisos += avisos_versiones
 
-    # --- 3. Congelar versiones nuevas y generar PDF (no para las rechazadas) ---
+    # --- Antes de generar o guardar NADA: ¿se puede escribir en el Excel? ---
+    # Si está abierto en Excel, Windows no deja guardar. Antes los PDF se
+    # generaban igual y la vigencia no quedaba guardada: el PDF existía pero
+    # el Registro decía "Sin emitir". Ahora se detiene todo con un aviso claro.
+    if not se_puede_escribir(ruta):
+        return _bloquear_por_excel_abierto(res)
+
+    # --- 3. Congelar versiones nuevas y DESPUÉS generar los PDF ---
+    # El orden importa: primero se GUARDA en el Excel la vigencia, los precios
+    # y el total de cada versión nueva; solo si eso funcionó se generan sus
+    # PDF. Así nunca queda un PDF sin sus datos en la planilla.
     carpeta_salida = Path(carpeta_salida)
     carpeta_salida.mkdir(parents=True, exist_ok=True)
-    ruta_logo = planilla.ruta_logo()
+    a_emitir = [c for c in validas if c["estado"] != "rechazada"]
     emisiones = []
-    for cot in validas:
-        if cot["estado"] == "rechazada":
-            continue
+    for cot in a_emitir:
         if _necesita_congelar(cot):
             emisiones.append(_congelar(cot, planilla.inventario, planilla.empresa["validez_dias"]))
+            if (carpeta_salida / nombre_archivo(cot)).exists():
+                # Su PDF se generó antes, pero la planilla no alcanzó a guardar sus datos
+                # (por ejemplo, porque estaba abierta en Excel con la versión anterior
+                # del programa). Se guardan ahora con los precios actuales.
+                res.avisos.append(_aviso_cotizacion(
+                    ADVERTENCIA, "Su PDF ya existía, pero la vigencia y los precios no "
+                                 "estaban guardados en la planilla: se guardaron ahora",
+                    cot, "vence",
+                    "Abra el PDF y revise que los precios coincidan con los del Inventario "
+                    "actual. Si cambiaron, cree una versión nueva de la cotización."))
+    try:
+        registrar_emisiones(ruta, emisiones)
+    except PermissionError:      # alguien abrió el Excel justo durante el proceso
+        return _bloquear_por_excel_abierto(res)
+
+    ruta_logo = planilla.ruta_logo()
+    for cot in a_emitir:
         codigo = codigo_cotizacion(*clave(cot))
         ruta_pdf = carpeta_salida / nombre_archivo(cot)
         if ruta_pdf.exists():
@@ -269,13 +313,6 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
                 ayuda="El PDF está abierto en otro programa: ciérrelo y vuelva a procesar.",
                 n_cotizacion=cot["n_cotizacion"], cliente=cot["razon_social"],
                 version=cot["version"]))
-    try:
-        registrar_emisiones(ruta, emisiones)
-    except PermissionError:
-        res.avisos.append(Aviso(
-            ERROR, "No se pudieron guardar los precios y la vigencia de las versiones nuevas: "
-                   "la planilla está abierta en Excel", donde="Planilla",
-            ayuda="Cierre el Excel y vuelva a procesar."))
 
     # --- 4. Stock (las versiones con conflicto de aceptación no se tocan) ---
     con_stock = [c for c in validas if clave(c) not in bloqueadas]

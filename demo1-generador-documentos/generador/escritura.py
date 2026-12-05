@@ -67,6 +67,21 @@ def _filas_por_clave(ws, cols):
     return filas
 
 
+def se_puede_escribir(ruta):
+    """
+    True si el programa puede guardar la planilla. False si está abierta en
+    Excel (Excel la bloquea para escritura mientras la tiene abierta).
+
+    Se abre el archivo en modo lectura-escritura SIN cambiar nada y se cierra
+    de inmediato: es la misma comprobación que haría Windows al guardar.
+    """
+    try:
+        with open(ruta, "r+b"):
+            return True
+    except PermissionError:
+        return False
+
+
 def crear_respaldo(ruta):
     """
     Copia la planilla tal como está en el disco a una carpeta 'respaldos'

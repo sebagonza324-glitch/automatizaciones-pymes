@@ -21,14 +21,15 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .calculos import calcular_totales
-from .escritura import aplicar_movimientos, cambiar_estados, guardar_cotizacion
+from .escritura import (aplicar_movimientos, cambiar_estados, guardar_cotizacion,
+                        se_puede_escribir)
 from .inventario import calcular_movimientos, completar_items
 from .lectura import leer_planilla
 from .pdf import generar_pdf, nombre_archivo
 from .plantilla import CAMPO_ACEPTAR_REEMPLAZADA
 from .registro import calcular, escribir_registro
 from .validaciones import Problema, validar_cotizacion, validar_empresa
-from .versiones import (ACEPTADA_OK, ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO,
+from .versiones import (ACEPTADA_OK, ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO, SIN_CAMBIOS,
                         DecisionAceptacion, clave, codigo_cotizacion, evaluar_aceptacion,
                         leer_si_no, nombre_corto, numero_texto)
 
@@ -103,6 +104,10 @@ def emitir_cotizacion(ruta, cotizacion, carpeta_salida, hoy=None):
     cot.setdefault("fecha", hoy)
     cot.setdefault("estado", "pendiente")
     res = ResultadoEmision(cot)
+
+    if not se_puede_escribir(ruta):
+        res.errores = [MENSAJE_EXCEL_ABIERTO + " No se guardó la cotización ni se creó su PDF."]
+        return res
 
     planilla = leer_planilla(ruta)
     errores_empresa, _ = validar_empresa(planilla.empresa, planilla.carpeta)
@@ -225,6 +230,9 @@ def registrar_aceptacion(ruta, n, version, hoy=None):
       - Reemplazada o vencida: estado 'revision_ventas' y una alerta.
     """
     hoy = hoy or date.today()
+    if not se_puede_escribir(ruta):
+        return ResultadoAceptacion(DecisionAceptacion(
+            SIN_CAMBIOS, "⚠️ No se registró nada: " + MENSAJE_EXCEL_ABIERTO))
     planilla = leer_planilla(ruta)
     permitir = leer_si_no(planilla.empresa.get(CAMPO_ACEPTAR_REEMPLAZADA),
                           ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO)
@@ -236,7 +244,9 @@ def registrar_aceptacion(ruta, n, version, hoy=None):
     try:
         cambiar_estados(ruta, decision.cambios, {(n, version): hoy})
     except PermissionError:
-        res.decision = DecisionAceptacion(decision.tipo, "No se registró nada: " +
+        # Ojo: el tipo pasa a SIN_CAMBIOS. Si se conservara el tipo original, la
+        # ventana mostraría "Aceptación registrada" aunque no se guardó nada.
+        res.decision = DecisionAceptacion(SIN_CAMBIOS, "⚠️ No se registró nada: " +
                                           MENSAJE_EXCEL_ABIERTO)
         return res
 

@@ -56,6 +56,13 @@ def main():
         print("La planilla se actualizó para usar versiones y Registro.")
         print(f"Copia de respaldo del original: {res.respaldo}")
 
+    if res.planilla_bloqueada:
+        _titulo("ERROR: la planilla está abierta en Excel. No se generó ningún PDF ni se "
+                "guardó nada")
+        print("  Cierre el archivo en Excel y vuelva a ejecutar este programa.")
+        _imprimir_avisos([a for a in res.avisos if a.donde != "Planilla"])
+        return 1
+
     if res.empresa_bloqueada:
         _titulo("ERROR en la hoja Empresa: no se generó ningún PDF ni se movió stock")
         _imprimir_avisos(res.avisos)

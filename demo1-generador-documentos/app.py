@@ -39,7 +39,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from generador.calculos import calcular_totales, formato_cantidad, formato_pesos, total_linea
 from generador.config import CARPETA_SALIDA, preparar_planilla
-from generador.escritura import asegurar_estructura, siguiente_numero
+from generador.escritura import asegurar_estructura, se_puede_escribir, siguiente_numero
 from generador.inventario import completar_items
 from generador.lectura import leer_planilla
 from generador.operaciones import (actualizar_registro, crear_nueva_version, emitir_cotizacion,
@@ -722,6 +722,15 @@ class PestanaProcesar(ttk.Frame):
         finally:
             self.winfo_toplevel().config(cursor="")
         self.mostrar(resultado)
+        if resultado.planilla_bloqueada:
+            # Además del texto en rojo, una ventana: es un problema que hay que
+            # resolver ahora (cerrar el Excel), no un detalle de la tabla.
+            messagebox.showwarning(
+                "La planilla está abierta en Excel",
+                "No se generó ningún PDF ni se guardó nada, porque la planilla está "
+                "abierta en Excel y Windows no deja modificarla.\n\n"
+                "Cierre el archivo en Excel (guardando sus cambios, si hizo alguno) y "
+                "vuelva a presionar «Procesar planilla».")
         if self.al_terminar:
             self.al_terminar(resultado)
 
@@ -734,7 +743,11 @@ class PestanaProcesar(ttk.Frame):
         self.tarjetas["stock"].config(text=len(res.descontadas) + len(res.devueltas))
 
         hora = datetime.now().strftime("%d-%m-%Y a las %H:%M")
-        if res.empresa_bloqueada:
+        if res.planilla_bloqueada:
+            self.lbl_estado.config(fg=ROJO, text="✗ La planilla está abierta en Excel: no se "
+                                                 "generó ningún PDF ni se guardó nada. Ciérrela "
+                                                 "y vuelva a procesar.")
+        elif res.empresa_bloqueada:
             self.lbl_estado.config(fg=ROJO, text="✗ La hoja Empresa tiene errores: no se generó "
                                                  "ningún PDF ni se movió stock. Corrija lo "
                                                  "indicado abajo y vuelva a procesar.")
@@ -911,13 +924,20 @@ class PestanaRegistro(ttk.Frame):
             self.lbl_resultado.config(text=f"No se pudo leer la planilla: {e}", fg=ROJO)
             return
         self.cotizaciones = {clave(c): c for c in planilla.cotizaciones}
-        try:
-            filas = actualizar_registro(self.ruta, planilla=planilla)
-            nota = ""
-        except PermissionError:
+        abierta = not se_puede_escribir(self.ruta)
+        if not abierta:
+            try:
+                filas = actualizar_registro(self.ruta, planilla=planilla)
+            except PermissionError:      # se abrió en Excel justo ahora
+                abierta = True
+        if abierta:
             filas = calcular_registro(planilla)    # se muestra igual, sin guardar
-            nota = "   (la hoja Registro del Excel no se actualizó: el archivo está abierto)"
-        self.lbl_fecha.config(text=f"Estados al {date.today():%d/%m/%Y}{nota}")
+            self.lbl_fecha.config(
+                foreground=ROJO,
+                text=f"⚠ Estados al {date.today():%d/%m/%Y}. La planilla está ABIERTA en Excel: "
+                     "no se pueden guardar cambios ni registrar aceptaciones hasta cerrarla.")
+        else:
+            self.lbl_fecha.config(foreground=GRIS, text=f"Estados al {date.today():%d/%m/%Y}")
 
         permitir = leer_si_no(planilla.empresa.get(CAMPO_ACEPTAR_REEMPLAZADA),
                               ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO)

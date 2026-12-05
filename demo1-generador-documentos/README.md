@@ -61,10 +61,11 @@ Botón **▶ Procesar planilla**. Hace, en orden:
 1. **Revisa la hoja Empresa.** Si falta un dato obligatorio, se detiene **sin generar nada** (y el formulario queda bloqueado hasta corregirla).
    También **revisa el Inventario completo**, aunque ningún producto se esté cotizando: precios vacíos o no válidos, stock negativo y códigos repetidos aparecen como advertencias con su celda (por ejemplo `Inventario E5`).
 2. **Valida cada cotización** contra el Inventario, y que no haya más de una versión aceptada por cotización.
-3. **Genera los PDF nuevos.** Las versiones escritas a mano en el Excel se congelan la primera vez (precio, vigencia y total). Los PDF que ya existen **no se sobrescriben**, porque son lo que se le envió al cliente con los precios de ese día.
-4. **Mueve el stock** según el estado de cada cotización (ver más abajo).
-5. **Actualiza la hoja Registro** con el estado de cada versión al día de hoy.
-6. **Muestra el resultado**:
+3. **Comprueba que la planilla se pueda guardar.** Si está abierta en Excel, se detiene con un aviso claro y **no genera ningún PDF ni guarda nada**: así nunca queda un PDF enviado sin su vigencia en la planilla.
+4. **Congela y genera los PDF nuevos.** Primero guarda en el Excel el precio, la vigencia y el total de cada versión nueva, y **después** crea su PDF. Los PDF que ya existen **no se sobrescriben**, porque son lo que se le envió al cliente con los precios de ese día. Si un PDF existía pero su vigencia no estaba guardada (planillas procesadas con una versión anterior del programa), se completa y se avisa para que se compare con el PDF.
+5. **Mueve el stock** según el estado de cada cotización (ver más abajo).
+6. **Actualiza la hoja Registro** con el estado de cada versión al día de hoy.
+7. **Muestra el resultado**:
    - tarjetas con el resumen (PDF nuevos, cotizaciones con errores, advertencias, movimientos de stock);
    - una tabla de **errores y advertencias** con la cotización (por ejemplo `COT-1003-v1`), el cliente, **dónde** está el problema (por ejemplo `Detalle B16`) y el problema. Al seleccionar una fila se muestra **cómo corregirlo**;
    - una tabla de **PDF y stock**: doble clic en un PDF para abrirlo.
@@ -268,7 +269,7 @@ demo1-generador-documentos/
 │   ├── escenario_demo.py      ← escenario COT-015 v1 → v2 → aceptaciones
 │   └── crear_planilla_prueba.py   ← planilla de prueba de otro rubro, con errores a propósito
 ├── Abrir_prueba.bat           ← abre el programa con la planilla de prueba
-├── tests/                     ← 183 tests con pytest (solo usan carpetas temporales)
+├── tests/                     ← 191 tests con pytest (solo usan carpetas temporales)
 ├── datos_ejemplo/             ← planilla y logo ficticios (no se modifican)
 ├── datos/                     ← planilla de trabajo y respaldos (no se sube al repo)
 ├── salida/                    ← PDF generados (no se suben al repo)
@@ -308,7 +309,7 @@ Con otra planilla, los PDF quedan en una carpeta `salida/` junto a ella (aquí, 
 - Se congela el precio de cada producto, pero no su descripción: si se cambia la descripción en el Inventario y se vuelve a generar un PDF borrado, saldrá con la descripción nueva.
 - Los PDF generados antes de las versiones (`cotizacion_1001_...pdf`) se mantienen; al procesar se crean los nuevos (`cotizacion_COT-1001-v1_...pdf`) junto a ellos.
 - El programa guarda la planilla con openpyxl: se conservan los formatos, las fórmulas y las listas, pero no gráficos ni imágenes que alguien agregue al Excel.
-- Si el Excel está abierto, Windows no deja guardar: el programa lo avisa y no modifica nada.
+- Si el Excel está abierto, Windows no deja guardar: el programa lo revisa **antes** de hacer cualquier cambio, lo avisa (ventana de aviso en Procesar y Nueva cotización, franja roja en Registro) y no modifica nada. Hay que cerrar el archivo y repetir la acción.
 
 ## Próximos pasos
 
