@@ -8,8 +8,8 @@ Cambios que el programa hace en la planilla Excel:
     - registrar_emisiones(): congela precio, vigencia y total de versiones
       escritas a mano en Excel, la primera vez que se genera su PDF
     - cambiar_estados(): cambia el estado de versiones (aceptación)
-    - aplicar_movimientos(): actualiza el stock del Inventario y la columna
-      stock_descontado de Cotizaciones
+    - aplicar_movimientos(): actualiza el stock del Inventario y las columnas
+      stock_descontado y falta_stock de Cotizaciones
     - asegurar_estructura(): agrega columnas/hojas nuevas a planillas antiguas,
       guardando antes una copia de respaldo (carpeta respaldos/)
 
@@ -28,6 +28,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
+from .inventario import texto_faltantes
 from .plantilla import (FMT_FECHA, FMT_PESOS, actualizar_estructura, aplicar_validaciones,
                         escribir_formulas_detalle)
 from .versiones import interpretar_version
@@ -246,6 +247,7 @@ def aplicar_movimientos(ruta, movimientos):
     Aplica un objeto Movimientos (ver inventario.py):
         - suma/resta en la columna stock de Inventario
         - anota o borra la fecha en stock_descontado de Cotizaciones
+        - anota lo que falta en falta_stock ("1 ESM-01"), o lo borra
     Todo se guarda de una sola vez: o se aplica todo o nada.
     """
     if not movimientos.hay_cambios():
@@ -271,6 +273,11 @@ def aplicar_movimientos(ruta, movimientos):
             celda = ws.cell(row=filas[clave], column=cols["stock_descontado"])
             celda.value = fecha
             celda.number_format = FMT_FECHA
+    for clave, faltantes in movimientos.faltas.items():
+        if clave in filas:
+            # Se asigna .value: ws.cell(..., value=None) NO borra la celda.
+            ws.cell(row=filas[clave], column=cols["falta_stock"]).value = (
+                texto_faltantes(faltantes) or None)
 
     aplicar_validaciones(wb)
     wb.save(ruta)

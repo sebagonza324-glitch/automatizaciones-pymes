@@ -100,21 +100,28 @@ def test_stock_negativo_se_avisa_con_su_celda(planilla, tmp_path):
         "El producto NIV-60 tiene stock negativo (-3)"]
 
 
-def test_stock_negativo_no_permite_descontar(planilla, tmp_path):
-    """La 1001 (aceptada) pide 40 sacos de cemento: con stock -5 no se descuenta nada."""
+def test_stock_negativo_no_empeora(planilla, tmp_path):
+    """
+    La 1001 (aceptada) pide 40 sacos de cemento y el stock es -5: se cuenta
+    como 0, así que no se descuenta cemento (no queda más negativo) y faltan
+    los 40. Los demás productos de la 1001 sí se descuentan.
+    """
     cambiar_inventario(planilla, "CEM-25", "E", -5)
     res = procesar_planilla(planilla, tmp_path / "salida", hoy=HOY)
-    assert res.descontadas == []
-    assert any(a.nivel == ERROR and a.codigo == "COT-1001-v1" and "CEM-25" in a.mensaje
+    assert res.descontadas == ["COT-1001-v1"]
+    assert any(a.nivel == ADVERTENCIA and a.codigo == "COT-1001-v1" and "40 CEM-25" in a.mensaje
                for a in res.avisos)
-    assert leer_planilla(planilla).inventario["CEM-25"]["stock"] == -5    # no empeora
+    p = leer_planilla(planilla)
+    assert p.inventario["CEM-25"]["stock"] == -5          # no empeora
+    assert next(c for c in p.cotizaciones if c["n_cotizacion"] == 1001)["falta_stock"] == "40 CEM-25"
 
 
 def test_stock_negativo_en_calcular_movimientos():
     inventario = {"A": {"codigo": "A", "stock": -2}}
     cot = {"n_cotizacion": 1, "estado": "aceptada", "items": [{"codigo": "A", "cantidad": 1}]}
     mov = calcular_movimientos([cot], inventario, HOY)
-    assert not mov.hay_cambios() and len(mov.errores) == 1
+    assert mov.cambios_stock == {}                        # nada que descontar
+    assert mov.faltas == {(1, 1): {"A": 1}}
 
 
 # --- (3) Código repetido ---

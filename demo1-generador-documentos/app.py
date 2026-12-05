@@ -19,7 +19,9 @@ Programa de cotizaciones con tres pestañas:
 
   3. "Registro y aceptaciones": todas las versiones con su estado al día de
      hoy (Vigente, Vencida, Reemplazada...) y el botón "Registrar aceptación",
-     que valida la versión que aceptó el cliente antes de marcarla.
+     que valida la versión que aceptó el cliente antes de marcarla. Si no
+     había stock suficiente queda "Aceptada – falta stock", y el botón
+     "Registrar reposición" anota cuando llega la mercadería.
 
 Uso:  python app.py   (o doble clic en Abrir_cotizaciones.bat)
       python app.py pruebas/planilla_distribuidora.xlsx   (abre otra planilla;
@@ -43,7 +45,7 @@ from generador.escritura import asegurar_estructura, se_puede_escribir, siguient
 from generador.inventario import completar_items
 from generador.lectura import leer_planilla
 from generador.operaciones import (actualizar_registro, crear_nueva_version, emitir_cotizacion,
-                                   registrar_aceptacion)
+                                   faltantes_de, registrar_aceptacion, registrar_reposicion)
 from generador.pdf import nombre_archivo
 from generador.plantilla import CAMPO_ACEPTAR_REEMPLAZADA, COLORES_ESTADO
 from generador.proceso import ERROR, procesar_planilla
@@ -816,6 +818,84 @@ class PestanaProcesar(ttk.Frame):
 
 
 # ======================================================================
+# Ventana "Registrar reposición"
+# ======================================================================
+class VentanaReposicion(tk.Toplevel):
+    """
+    Pregunta cuántas unidades llegaron de cada producto que falta.
+    Al cerrar, self.llegadas = {codigo: unidades}, o None si se canceló.
+    """
+
+    def __init__(self, master, nombre, faltantes):
+        super().__init__(master)
+        self.title(f"Registrar reposición · {nombre}")
+        self.resizable(False, False)
+        self.transient(master.winfo_toplevel())
+        self.llegadas = None
+        self.entradas = {}
+
+        marco = ttk.Frame(self, padding=14)
+        marco.pack(fill="both", expand=True)
+        ttk.Label(marco, text=f"Llegó mercadería para {nombre}",
+                  style="Titulo.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+
+        ttk.Label(marco, text="Producto", foreground=GRIS).grid(row=1, column=0, sticky="w",
+                                                                pady=(10, 2))
+        ttk.Label(marco, text="Falta / stock actual", foreground=GRIS).grid(row=1, column=1,
+                                                                           padx=12)
+        ttk.Label(marco, text="Unidades que llegaron", foreground=GRIS).grid(row=1, column=2)
+        for i, (codigo, (falta, stock)) in enumerate(faltantes.items(), start=2):
+            ttk.Label(marco, text=codigo).grid(row=i, column=0, sticky="w")
+            stock_txt = formato_cantidad(stock) if _es_numero(stock) else "sin registrar"
+            ttk.Label(marco, text=f"falta {formato_cantidad(falta)} · stock {stock_txt}"
+                      ).grid(row=i, column=1, padx=12)
+            var = tk.StringVar(value=formato_cantidad(falta))     # por defecto: lo que falta
+            ttk.Entry(marco, textvariable=var, width=10, justify="right").grid(row=i, column=2)
+            self.entradas[codigo] = var
+
+        fila = len(faltantes) + 2
+        # Aviso importante: evitar sumar dos veces las mismas unidades.
+        tk.Label(marco, justify="left", anchor="w", wraplength=430, fg=NARANJO, text=(
+            "Las unidades que escriba se SUMAN al stock del Inventario. Si ya sumó estas "
+            "unidades a mano en el Excel (hoja Inventario), escriba 0: el programa usará el "
+            "stock que ya está y no las contará dos veces.")
+                 ).grid(row=fila, column=0, columnspan=3, sticky="w", pady=(12, 2))
+        ttk.Label(marco, foreground=GRIS, wraplength=430, justify="left", text=(
+            "Si otra cotización aceptada antes también espera este producto, se completa "
+            "primero (el stock se reparte por fecha de aceptación).")
+                  ).grid(row=fila + 1, column=0, columnspan=3, sticky="w")
+        self.lbl_error = tk.Label(marco, text="", fg=ROJO, anchor="w")
+        self.lbl_error.grid(row=fila + 2, column=0, columnspan=3, sticky="w")
+
+        botones = ttk.Frame(marco)
+        botones.grid(row=fila + 3, column=0, columnspan=3, sticky="e", pady=(8, 0))
+        ttk.Button(botones, text="Cancelar", command=self.destroy).pack(side="right")
+        ttk.Button(botones, text="Registrar", style="Principal.TButton",
+                   command=self._aceptar).pack(side="right", padx=8)
+
+        self.bind("<Return>", lambda e: self._aceptar())
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.grab_set()
+        self.wait_window()
+
+    def _aceptar(self):
+        llegadas = {}
+        for codigo, var in self.entradas.items():
+            # "2,5" y "2.5" valen lo mismo (no se quitan puntos: "2.5" no debe ser 25)
+            texto = var.get().strip().replace(",", ".") or "0"
+            try:
+                unidades = float(texto)
+            except ValueError:
+                unidades = -1
+            if unidades < 0:
+                self.lbl_error.config(text=f"{codigo}: escriba 0 o un número mayor.")
+                return
+            llegadas[codigo] = int(unidades) if unidades.is_integer() else unidades
+        self.llegadas = llegadas
+        self.destroy()
+
+
+# ======================================================================
 # Pestaña 3: Registro de cotizaciones y aceptaciones
 # ======================================================================
 def _etiqueta_estado(estado):
@@ -861,6 +941,8 @@ class PestanaRegistro(ttk.Frame):
         self.lbl_fecha = ttk.Label(arriba, foreground=GRIS)
         self.lbl_fecha.pack(side="left", padx=12)
         ttk.Button(arriba, text="Actualizar", command=self.actualizar).pack(side="right")
+        ttk.Button(arriba, text="Registrar reposición",
+                   command=self._reposicion).pack(side="right", padx=(8, 0))
         ttk.Button(arriba, text="Corregir (nueva versión)",
                    command=self._corregir).pack(side="right", padx=8)
         ttk.Button(arriba, text="Abrir PDF", command=self._abrir_pdf).pack(side="right")
@@ -994,7 +1076,8 @@ class PestanaRegistro(ttk.Frame):
         if not messagebox.askyesno(
                 "Registrar aceptación",
                 f"¿Registrar que el cliente aceptó {nombre_corto(n, version)}?\n\n"
-                "Si queda Aceptada, se descontará el stock del Inventario."):
+                "Si queda Aceptada, se descontará el stock del Inventario. Si no alcanza, "
+                "se descuenta lo disponible y queda «Aceptada – falta stock»."):
             return
 
         res = registrar_aceptacion(self.ruta, n, version)
@@ -1009,6 +1092,32 @@ class PestanaRegistro(ttk.Frame):
             messagebox.showerror("No se registró", res.mensaje)
         self.actualizar()
         if self.al_cambiar and res.decision.cambios:
+            self.al_cambiar()
+
+    def _reposicion(self):
+        """Llegó mercadería para una cotización «Aceptada – falta stock»."""
+        k = self._clave_seleccionada()
+        if not k:
+            messagebox.showinfo("Registrar reposición",
+                                "Seleccione en la tabla la cotización «Aceptada – falta stock».")
+            return
+        faltantes = faltantes_de(self.ruta, *k)
+        if not faltantes:
+            messagebox.showinfo("Registrar reposición",
+                                f"{nombre_corto(*k)} no está esperando reposición de stock.")
+            return
+        llegadas = VentanaReposicion(self, nombre_corto(*k), faltantes).llegadas
+        if llegadas is None:          # canceló
+            return
+
+        res = registrar_reposicion(self.ruta, k[0], k[1], llegadas)
+        self.lbl_resultado.config(text=res.mensaje, fg=VERDE if res.ok else ROJO)
+        if res.ok:
+            messagebox.showinfo("Reposición registrada", res.mensaje)
+        else:
+            messagebox.showerror("No se registró", res.mensaje)
+        self.actualizar()
+        if self.al_cambiar and res.ok:
             self.al_cambiar()
 
     def _corregir(self):

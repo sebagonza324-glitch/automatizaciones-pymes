@@ -16,7 +16,8 @@ Estados que se muestran en la hoja Registro:
 
     Estado en Excel   Situación                          Estado en el Registro
     ---------------   --------------------------------   -----------------------------
-    aceptada          -                                  Aceptada
+    aceptada          se descontó todo el stock          Aceptada
+    aceptada          falta stock (columna falta_stock)  Aceptada – falta stock
     revision_ventas   -                                  Pendiente revisión Ventas
     rechazada         -                                  Rechazada
     pendiente         todavía sin PDF (tiene errores)    Sin emitir
@@ -45,6 +46,7 @@ ACEPTAR_REEMPLAZADA_VIGENTE_POR_DEFECTO = False
 VIGENTE = "Vigente"
 VENCIDA = "Vencida"
 ACEPTADA = "Aceptada"
+ACEPTADA_FALTA_STOCK = "Aceptada – falta stock"   # se descontó solo lo que había
 RECHAZADA = "Rechazada"
 REVISION = "Pendiente revisión Ventas"
 REEMPLAZADA = "Reemplazada"          # se muestra como "Reemplazada por v2"
@@ -179,7 +181,7 @@ def estado_registro(cotizacion, versiones, hoy):
     """Estado que se muestra en el Registro para una versión (ver tabla arriba)."""
     estado = cotizacion.get("estado") or "pendiente"
     if estado == "aceptada":
-        return ACEPTADA
+        return ACEPTADA_FALTA_STOCK if cotizacion.get("falta_stock") else ACEPTADA
     if estado == "revision_ventas":
         return REVISION
     if estado == "rechazada":
@@ -201,6 +203,13 @@ def _observaciones(cotizacion, versiones, estado, hoy):
 
     if estado == ACEPTADA:
         return f"Aceptada por el cliente el {fecha_texto(respuesta)}" if respuesta else ""
+    if estado == ACEPTADA_FALTA_STOCK:
+        # Solo aquí (uso interno): la columna observaciones de Cotizaciones sale en el PDF.
+        partes = [f"Falta stock: {cotizacion['falta_stock']}",
+                  "use «Registrar reposición» cuando llegue"]
+        if respuesta:
+            partes.append(f"aceptada el {fecha_texto(respuesta)}")
+        return ". ".join(partes[:1]) + " (" + "; ".join(partes[1:]) + ")"
     if estado == REVISION:
         return motivo_revision(cotizacion, versiones, hoy) + " Revisar con Ventas."
     if estado == RECHAZADA:

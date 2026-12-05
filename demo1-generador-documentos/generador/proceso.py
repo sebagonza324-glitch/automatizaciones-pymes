@@ -226,10 +226,13 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
     try:
         res.respaldo = asegurar_estructura(ruta)   # copia del original si la convierte
     except PermissionError:
+        # Mismo indicador que más abajo: la ventana muestra el aviso destacado.
+        res.planilla_bloqueada = True
         res.avisos.append(Aviso(
-            ERROR, "La planilla necesita columnas nuevas (versiones y Registro) y está "
-                   "abierta en Excel", donde="Planilla",
-            ayuda="Cierre el Excel y vuelva a procesar. Se hace una sola vez."))
+            ERROR, "La planilla necesita columnas nuevas y está abierta en Excel: no se "
+                   "generó ningún PDF ni se guardó nada", donde="Planilla",
+            ayuda="Cierre el Excel y vuelva a procesar. Se hace una sola vez "
+                  "(antes se guarda una copia de respaldo)."))
         return res
 
     planilla = leer_planilla(ruta)
@@ -317,12 +320,13 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
     # --- 4. Stock (las versiones con conflicto de aceptación no se tocan) ---
     con_stock = [c for c in validas if clave(c) not in bloqueadas]
     mov = calcular_movimientos(con_stock, planilla.inventario, hoy)
-    for k, mensaje in mov.errores:
+    for k, mensaje in mov.parciales:
+        # No es un error: la cotización queda "Aceptada – falta stock" en el Registro.
         cot = next(c for c in con_stock if clave(c) == k)
         res.avisos.append(_aviso_cotizacion(
-            ERROR, mensaje, cot, "estado",
-            "Reponga stock en la hoja Inventario, o deje la cotización como "
-            "'pendiente' hasta tener las unidades."))
+            ADVERTENCIA, mensaje, cot, "falta_stock",
+            "Cuando llegue la mercadería, use «Registrar reposición» en la pestaña "
+            "Registro: suma las unidades al Inventario y completa esta cotización."))
     if mov.hay_cambios():
         try:
             aplicar_movimientos(ruta, mov)
@@ -335,6 +339,11 @@ def procesar_planilla(ruta, carpeta_salida=CARPETA_SALIDA, hoy=None):
                                         "No se modificó nada del stock."))
 
     # --- 5. Registro ---
+    # Si se movió stock, la planilla cambió (stock_descontado, falta_stock):
+    # se vuelve a leer para que el Registro muestre, por ejemplo,
+    # "Aceptada – falta stock" en este mismo proceso y no en el siguiente.
+    if res.descontadas or res.devueltas:
+        planilla = leer_planilla(ruta)
     res.registro = calcular(planilla, hoy)
     try:
         escribir_registro(ruta, res.registro)
